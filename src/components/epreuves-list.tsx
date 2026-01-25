@@ -22,7 +22,7 @@ function getSearchKeywords(searchQuery: string): string[] {
         .filter(word => word.length > 2);
 }
 
-export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuery?: string, selectedTags?: string[] }) {
+export default function EpreuvesList({ searchQuery, selectedTags, selectedYear }: { searchQuery?: string, selectedTags?: string[], selectedYear?: number | null }) {
   const firestore = useFirestore();
 
   const [epreuves, setEpreuves] = useState<WithId<Epreuve>[]>([]);
@@ -58,9 +58,15 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
             }
         } else if (tags.length > 0) {
             constraints.push(where('tags', 'array-contains-any', tags));
+        } else if (selectedYear) {
+            const startDate = new Date(selectedYear, 0, 1).toISOString();
+            const endDate = new Date(selectedYear + 1, 0, 1).toISOString();
+            constraints.push(where('scrapedAt', '>=', startDate));
+            constraints.push(where('scrapedAt', '<', endDate));
         }
-
-        constraints.push(orderBy('titre'));
+        
+        constraints.push(orderBy('scrapedAt', 'desc'));
+        
         if (isLoadMore && currentLastDoc) {
             constraints.push(startAfter(currentLastDoc));
         }
@@ -79,13 +85,16 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
 
     } catch (err: any) {
         console.error("Erreur de chargement des épreuves:", err);
-        setError(err);
+        if (err.code === 'failed-precondition' && err.message.includes('index')) {
+          setError(new Error(`Un index Firestore est requis pour cette requête mais n'a pas été trouvé. Veuillez consulter la console pour l'URL de création d'index et le créer dans la console Firebase. Message: ${err.message}`));
+        } else {
+          setError(err);
+        }
     } finally {
         setIsLoading(false);
         setIsLoadingMore(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firestore, searchQuery, stringifiedTags]);
+  }, [firestore, searchQuery, stringifiedTags, selectedYear]);
 
   // Effect for initial fetch and search changes
   useEffect(() => {
@@ -115,7 +124,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
         <AlertCircle className="h-4 w-4" />
         <AlertTitle>Erreur de chargement</AlertTitle>
         <AlertDescription>
-          Impossible de charger la liste des épreuves. Cela peut être dû à un index manquant dans Firestore. Veuillez réessayer plus tard ou contacter le support.
+          {error.message || "Impossible de charger la liste des épreuves. Veuillez réessayer plus tard ou contacter le support."}
         </AlertDescription>
       </Alert>
     );
@@ -137,6 +146,15 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
               <SearchX className="mx-auto h-12 w-12 text-muted-foreground/50" />
               <h3 className="mt-4 text-2xl font-semibold">Aucun Résultat</h3>
               <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond aux tags sélectionnés.</p>
+          </div>
+      )
+    }
+    if (selectedYear) {
+      return (
+          <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">
+              <SearchX className="mx-auto h-12 w-12 text-muted-foreground/50" />
+              <h3 className="mt-4 text-2xl font-semibold">Aucun Résultat</h3>
+              <p className="text-muted-foreground mt-2">Aucune épreuve trouvée pour l'année {selectedYear}.</p>
           </div>
       )
     }

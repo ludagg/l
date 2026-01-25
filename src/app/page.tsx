@@ -9,12 +9,14 @@ import { Input } from '@/components/ui/input';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
 import TagFilter from '@/components/tag-filter';
+import YearFilter from '@/components/year-filter';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 
 export default function OnBuchLibrary() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [isBannerOpen, setIsBannerOpen] = useState(true);
   const { user, isUserLoading } = useUser();
   const router = useRouter();
@@ -67,6 +69,7 @@ export default function OnBuchLibrary() {
     setSearchQuery(e.target.value);
     if (e.target.value !== '') {
       setSelectedTags([]);
+      setSelectedYear(null);
     }
   };
 
@@ -74,6 +77,15 @@ export default function OnBuchLibrary() {
     setSelectedTags(tags);
     if (tags.length > 0) {
       setSearchQuery('');
+      setSelectedYear(null);
+    }
+  };
+
+  const handleYearChange = (year: number | null) => {
+    setSelectedYear(year);
+    if (year !== null) {
+      setSearchQuery('');
+      setSelectedTags([]);
     }
   };
 
@@ -155,6 +167,9 @@ export default function OnBuchLibrary() {
               onChange={handleTagsChange}
             />
           </Suspense>
+          <Suspense fallback={<Skeleton className="h-11 w-full" />}>
+            <YearFilter selectedYear={selectedYear} onChange={handleYearChange} />
+          </Suspense>
         </div>
 
         <Suspense
@@ -169,7 +184,7 @@ export default function OnBuchLibrary() {
             </div>
           }
         >
-          <EpreuvesList searchQuery={searchQuery} selectedTags={selectedTags} />
+          <EpreuvesList searchQuery={searchQuery} selectedTags={selectedTags} selectedYear={selectedYear} />
         </Suspense>
       </main>
     </div>
