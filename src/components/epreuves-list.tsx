@@ -1,6 +1,6 @@
 'use client';
 
-import { useFirestore, useMemoFirebase } from '@/firebase';
+import { useFirestore } from '@/firebase';
 import { collection, query, where, orderBy, getDocs, QueryDocumentSnapshot, startAfter, limit } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -13,6 +13,7 @@ import EpreuveCard from './epreuve-card';
 
 
 const PAGE_SIZE = 20;
+const SEARCH_RESULT_LIMIT = 150; // Fetch a larger batch for client-side filtering
 
 export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuery?: string, selectedTags?: string[] }) {
   const firestore = useFirestore();
@@ -30,6 +31,11 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
     if (!firestore) return;
 
     const isLoadMore = !!currentLastDoc;
+    const search = searchQuery?.trim().toLowerCase() || '';
+
+    // If it's a text search, we don't support "load more"
+    if (search && isLoadMore) return;
+
     isLoadMore ? setIsLoadingMore(true) : setIsLoading(true);
     if (!isLoadMore) {
         setEpreuves([]);
@@ -38,42 +44,47 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
 
     try {
         const epreuvesCollection = collection(firestore, 'epreuves');
-        const search = searchQuery?.trim() || '';
-        const tags = selectedTags || [];
-        
-        let q;
-        const commonConstraints: any[] = [];
         
         if (search) {
-            commonConstraints.push(orderBy('titre'));
-            commonConstraints.push(where('titre', '>=', search));
-            commonConstraints.push(where('titre', '<=', search + '\uf8ff'));
-        } else if (tags.length > 0) {
-            // Firestore requires a composite index for this query. 
-            // The error message will guide the user to create it if it's missing.
-            commonConstraints.push(where('tags', 'array-contains-any', tags));
-            commonConstraints.push(orderBy('titre'));
-        } else {
-            commonConstraints.push(orderBy('titre'));
-        }
+            // --- New Client-Side Search Logic ---
+            setHasMore(false); // No pagination for text search
+            const q = query(epreuvesCollection, orderBy('titre'), limit(SEARCH_RESULT_LIMIT));
+            const querySnapshot = await getDocs(q);
+            const allFetchedEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
 
-        if (isLoadMore) {
-            q = query(epreuvesCollection, ...commonConstraints, startAfter(currentLastDoc!), limit(PAGE_SIZE));
+            const searchWords = search.split(' ').filter(w => w);
+            const filteredEpreuves = allFetchedEpreuves.filter(epreuve => {
+                const title = epreuve.titre.toLowerCase();
+                // Check if all search words are included in the title
+                return searchWords.every(word => title.includes(word));
+            });
+            setEpreuves(filteredEpreuves);
+            
         } else {
-            q = query(epreuvesCollection, ...commonConstraints, limit(PAGE_SIZE));
-        }
-        
-        const querySnapshot = await getDocs(q);
-        const newEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
-        
-        const newLastDoc = querySnapshot.docs[querySnapshot.docs.length - 1];
-        setLastDoc(newLastDoc || null);
-        setHasMore(querySnapshot.docs.length === PAGE_SIZE);
+            // --- Existing Pagination Logic for Tags and Default View ---
+            const tags = selectedTags || [];
+            const constraints: any[] = [];
+            
+            if (tags.length > 0) {
+                constraints.push(where('tags', 'array-contains-any', tags));
+            }
+            constraints.push(orderBy('titre'));
 
-        if (isLoadMore) {
-            setEpreuves(prev => [...prev, ...newEpreuves]);
-        } else {
-            setEpreuves(newEpreuves);
+            if (isLoadMore && currentLastDoc) {
+                constraints.push(startAfter(currentLastDoc));
+            }
+            constraints.push(limit(PAGE_SIZE));
+
+            const q = query(epreuvesCollection, ...constraints);
+            
+            const querySnapshot = await getDocs(q);
+            const newEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
+            
+            const newLastDoc = querySnapshot.docs[querySnapshot.docs.length - 1];
+            setLastDoc(newLastDoc || null);
+            setHasMore(querySnapshot.docs.length === PAGE_SIZE);
+
+            setEpreuves(prev => isLoadMore ? [...prev, ...newEpreuves] : newEpreuves);
         }
     } catch (err: any) {
         console.error("Erreur de chargement des épreuves:", err);
@@ -92,7 +103,8 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
   }, [fetchAndSetEpreuves]);
 
   const handleLoadMore = () => {
-    if (hasMore && lastDoc) {
+    // Only load more if not in text search mode and there are more docs
+    if (!searchQuery && hasMore && lastDoc) {
         fetchAndSetEpreuves(lastDoc);
     }
   };
@@ -125,7 +137,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
             <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">
                 <SearchX className="mx-auto h-12 w-12 text-muted-foreground/50" />
                 <h3 className="mt-4 text-2xl font-semibold">Aucun Résultat</h3>
-                <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond à votre recherche "{searchQuery}".</p>
+                <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond à votre recherche "{searchQuery}" dans les {SEARCH_RESULT_LIMIT} premiers documents.</p>
             </div>
         )
     }
@@ -149,12 +161,21 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
 
   return (
     <>
+        {searchQuery && (
+          <Alert variant="default" className="mb-8 border-primary/50 text-primary">
+            <AlertCircle className="h-4 w-4 !text-primary" />
+            <AlertTitle>Recherche améliorée activée</AlertTitle>
+            <AlertDescription>
+              Les résultats de la recherche par mots-clés proviennent des {SEARCH_RESULT_LIMIT} premières épreuves. Pour une recherche exhaustive, utilisez les tags.
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {epreuves.map((epreuve) => (
             <EpreuveCard key={epreuve.id} epreuve={epreuve} />
         ))}
         </div>
-        {hasMore && !isLoading && (
+        {hasMore && !isLoading && !searchQuery && (
             <div className="mt-12 flex justify-center">
               <Button onClick={handleLoadMore} disabled={isLoadingMore}>
                 {isLoadingMore ? (
