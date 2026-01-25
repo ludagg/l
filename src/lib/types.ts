@@ -5,7 +5,11 @@ export type Epreuve = {
   categories: string[];
   tags: string[];
   pdfLink: string;
-  scrapedAt: Date;
+  scrapedAt: string; // Storing as ISO string
 };
 
-// ScrapingProgress type removed as the component using it is disabled.
+export type ScrapingProgress = {
+  total: number;
+  scraped: number;
+  currentUrl: string;
+};

@@ -6,6 +6,10 @@ import {
   CardContent,
 } from '@/components/ui/card';
 import { FileText } from 'lucide-react';
+import ScraperDashboard from '@/components/scraper-dashboard';
+import EpreuvesTable from '@/components/epreuves-table';
+import { Suspense } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export default function Home() {
   return (
@@ -21,18 +25,20 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="container mx-auto p-4 py-8 md:p-8">
+      <main className="container mx-auto grid gap-8 p-4 py-8 md:p-8">
+        <ScraperDashboard />
+        
         <Card>
           <CardHeader>
-            <CardTitle>Prêt à commencer</CardTitle>
+            <CardTitle>Épreuves Récentes</CardTitle>
             <CardDescription>
-              L'application a été réinitialisée à un état de base stable. Nous
-              allons maintenant reconstruire les fonctionnalités, étape par
-              étape.
+              Voici la liste des épreuves collectées depuis la base de données.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <p>Prochaine étape : afficher les données de Firestore.</p>
+            <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+              <EpreuvesTable />
+            </Suspense>
           </CardContent>
         </Card>
       </main>

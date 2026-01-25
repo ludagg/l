@@ -1,2 +1,13 @@
-// This file has been temporarily cleared as part of the application reset.
-// We will re-evaluate the need for server-side Firebase logic.
+import * as admin from 'firebase-admin';
+import { getApps, initializeApp, getApp, App } from 'firebase-admin/app';
+
+let app: App;
+if (getApps().length === 0) {
+  app = initializeApp();
+} else {
+  app = getApp();
+}
+
+const db = admin.firestore();
+
+export { db, admin };
