@@ -2,20 +2,22 @@ import { NextResponse } from 'next/server';
 import axios from 'axios';
 import { JSDOM } from 'jsdom';
 import crypto from 'crypto';
-import { db } from '@/lib/firebase-admin';
 import type { Epreuve } from '@/lib/types';
 
 const URL_TO_SCRAPE = 'https://sujetexa.com/';
 
 export const dynamic = 'force-dynamic';
 
+// This API route now ONLY scrapes data and returns it. It does NOT interact with Firestore.
 async function scrapePage(url: string) {
   try {
-    console.log(`[Scraper] Fetching page: ${url}`);
+    console.log(`[Scraper API] Fetching page: ${url}`);
     const response = await axios.get(url);
     const dom = new JSDOM(response.data);
     const document = dom.window.document;
-    const epreuves: Omit<Epreuve, 'id' | 'scrapedAt'>[] = [];
+    
+    // The return type includes the ID, which will be generated here.
+    const epreuves: Omit<Epreuve, 'scrapedAt'>[] = [];
 
     document.querySelectorAll('div.post').forEach((article) => {
       const titleElement = article.querySelector('h2.post-title a');
@@ -39,66 +41,36 @@ async function scrapePage(url: string) {
       });
       
       if (titre !== 'Titre non trouvé' && pdfLink !== '#') {
-        const scrapedItem = { titre, date, categories, tags, pdfLink };
-        console.log(`[Scraper] Found item: ${titre}`);
+        // Create a unique ID for the document on the server.
+        const id = crypto.createHash('md5').update(titre + date).digest('hex');
+        
+        const scrapedItem = { id, titre, date, categories, tags, pdfLink };
+        console.log(`[Scraper API] Found item: ${titre}`);
         epreuves.push(scrapedItem);
       }
     });
     return epreuves;
   } catch (error) {
-    console.error(`[Scraper] Error scraping ${url}:`, error);
+    console.error(`[Scraper API] Error scraping ${url}:`, error);
     return [];
   }
 }
 
 export async function POST() {
   try {
-    console.log('[API] Starting scrape and save process...');
+    console.log('[API] Starting scrape process...');
     
     const allEpreuves = await scrapePage(URL_TO_SCRAPE);
     
-    console.log(`[API] Scraping finished. Found ${allEpreuves.length} items. Now saving to Firestore...`);
+    console.log(`[API] Scraping finished. Found ${allEpreuves.length} items. Returning to client.`);
 
-    if (allEpreuves.length === 0) {
-      return NextResponse.json({
-        message: 'Aucune nouvelle épreuve trouvée sur la page.',
-        count: 0,
-      });
-    }
-
-    const batch = db.batch();
-    let savedCount = 0;
-
-    for (const item of allEpreuves) {
-      // Crée un ID unique pour éviter les doublons
-      const id = crypto.createHash('md5').update(item.titre + item.date).digest('hex');
-      const docRef = db.collection('epreuves').doc(id);
-
-      const epreuveData: Epreuve = {
-        id,
-        ...item,
-        scrapedAt: new Date().toISOString(),
-      };
-      
-      batch.set(docRef, epreuveData, { merge: true });
-      savedCount++;
-      console.log(`[API] Queued for saving: ${item.titre}`);
-    }
-
-    await batch.commit();
-    console.log(`[API] Successfully saved ${savedCount} items to Firestore.`);
-
-    return NextResponse.json({
-      message: `Opération terminée. ${savedCount} épreuves ont été enregistrées dans la base de données.`,
-      count: savedCount,
-    });
+    // Return the scraped data directly to the client.
+    return NextResponse.json(allEpreuves);
 
   } catch (error: any) {
-    console.error('[API] An error occurred during the scrape and save process:', error);
-    // Log l'erreur complète pour le débogage
-    console.error(error);
+    console.error('[API] An error occurred during the scrape process:', error);
     return NextResponse.json(
-      { message: 'Une erreur est survenue sur le serveur lors de la sauvegarde.', error: error.message },
+      { message: 'Une erreur est survenue sur le serveur lors du scraping.', error: error.message },
       { status: 500 }
     );
   }

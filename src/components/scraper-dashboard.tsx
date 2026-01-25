@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Card,
   CardHeader,
@@ -12,19 +12,46 @@ import {
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
-import { Rocket, AlertCircle, CheckCircle, Database } from 'lucide-react';
+import { Rocket, AlertCircle, CheckCircle, Database, User as UserIcon } from 'lucide-react';
+import { useUser, useAuth, useFirestore, errorEmitter } from '@/firebase';
+import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
+import { doc, setDoc } from 'firebase/firestore';
+import { FirestorePermissionError } from '@/firebase/errors';
+import type { Epreuve } from '@/lib/types';
 
 export default function ScraperDashboard() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const { user, isUserLoading } = useUser();
+  const auth = useAuth();
+  const firestore = useFirestore();
+
+  // Effect to handle silent anonymous authentication.
+  useEffect(() => {
+    if (!isUserLoading && !user && auth) {
+      initiateAnonymousSignIn(auth);
+    }
+  }, [user, isUserLoading, auth]);
+
+
   const handleScrapeAndSave = async () => {
+    if (!user) {
+      setError("Connexion en cours, veuillez patienter...");
+      return;
+    }
+     if (!firestore) {
+      setError('Erreur: Service de base de données indisponible.');
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     setSuccessMessage(null);
 
     try {
+      // Step 1: Call the API to get the scraped data.
       const response = await fetch('/api/scrape-full', {
         method: 'POST',
       });
@@ -32,13 +59,32 @@ export default function ScraperDashboard() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.message || 'Une erreur inconnue est survenue.');
+        throw new Error(result.message || 'Une erreur est survenue lors du scraping.');
       }
       
-      setSuccessMessage(result.message || 'Opération terminée avec succès.');
+      // Step 2: Write the data to Firestore from the client.
+      let savedCount = 0;
+      for (const item of result) {
+        const docRef = doc(firestore, 'epreuves', item.id);
+        const epreuveData: Epreuve = {
+            ...item,
+            scrapedAt: new Date().toISOString(),
+        };
+
+        // We await the setDoc here to provide an accurate count at the end.
+        await setDoc(docRef, epreuveData, { merge: true });
+        savedCount++;
+      }
+
+      setSuccessMessage(`Opération terminée. ${savedCount} épreuves ont été enregistrées.`);
 
     } catch (err: any) {
-      setError(err.message);
+       setError(err.message || 'Une erreur inattendue est survenue.');
+      // If the error is a permission error, it will be caught globally by FirebaseErrorListener
+      // but we still want to show a message here.
+      if (err.name === 'FirebaseError') {
+          setError('Erreur de permission. Vérifiez les règles de sécurité Firestore.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -51,7 +97,7 @@ export default function ScraperDashboard() {
             <div className="space-y-1.5">
                 <CardTitle>Tableau de bord du Scraper</CardTitle>
                 <CardDescription>
-                  Lancez le processus pour collecter les épreuves depuis sujetexa.com et les enregistrer dans la base de données.
+                  Lancez le processus pour collecter les épreuves et les enregistrer dans la base de données.
                 </CardDescription>
             </div>
             <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
@@ -60,6 +106,15 @@ export default function ScraperDashboard() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {isUserLoading && <p className="text-sm text-muted-foreground">Initialisation de la session...</p>}
+        {user && (
+            <div className="flex items-center gap-2 rounded-md border p-3 text-sm">
+                <UserIcon className="h-4 w-4 text-green-600" />
+                <span className="text-muted-foreground">Connecté en tant qu'utilisateur anonyme:</span>
+                <span className="font-mono text-xs text-primary">{user.uid}</span>
+            </div>
+        )}
+
         {isLoading && (
             <div className="flex items-center space-x-4">
                 <div className="flex-shrink-0">
@@ -68,7 +123,7 @@ export default function ScraperDashboard() {
                 <div className="flex-1 space-y-2">
                     <p className="text-sm font-medium">Opération en cours...</p>
                     <Progress value={undefined} className="h-2 animate-pulse" />
-                    <p className="text-xs text-muted-foreground">Scraping et enregistrement. Cela peut prendre un moment.</p>
+                    <p className="text-xs text-muted-foreground">Scraping et enregistrement...</p>
                 </div>
             </div>
         )}
@@ -89,7 +144,7 @@ export default function ScraperDashboard() {
         
       </CardContent>
       <CardFooter>
-        <Button onClick={handleScrapeAndSave} disabled={isLoading}>
+        <Button onClick={handleScrapeAndSave} disabled={isLoading || !user}>
           <Rocket className="mr-2 h-4 w-4" />
           {isLoading ? 'Opération en cours...' : 'Lancer le Scraping et Enregistrer'}
         </Button>

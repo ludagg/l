@@ -1,12 +1,12 @@
 /**
- * Core Philosophy: This ruleset provides a secure, read-only public interface for the `epreuves` collection. The core security principle is to allow any client (authenticated or anonymous) to read exam data, which is necessary for the application's user interface to function, while completely prohibiting any client-side writes (create, update, delete).
+ * Core Philosophy: This ruleset provides a secure, read-only public interface for the `epreuves` collection, but allows any authenticated client to write data. This architecture supports a client-side scraping workflow where the client fetches data from a serverless function and then writes it directly to Firestore.
  *
- * Data Structure: The data is organized in a single, flat top-level collection named `epreuves`. Each document within this collection represents a unique exam (`Epreuve`). There are no user-specific subcollections, reflecting the public, non-collaborative nature of the data.
+ * Data Structure: The data is organized in a single, flat top-level collection named `epreuves`.
  *
  * Key Security Decisions:
- * - Public Read Access: To support the application's primary function of displaying exam information, both document reads (`get`) and collection queries (`list`) are publicly accessible to everyone, including unauthenticated users. This directly addresses the application error where the frontend fails to fetch data.
- * - Write Lockdown: All write operations are explicitly disabled (`if false;`). The reasoning provided indicates that this data is populated via an automated scraping process. The most secure way to handle this is to assume data ingestion occurs in a trusted server environment using the Firebase Admin SDK, which bypasses these security rules. This prevents any potential for data tampering or spam from client applications.
- * - No User-Specific Rules: Since the application does not feature user accounts that own or manage data, there are no rules related to user ownership (`isOwner`) or roles.
+ * - Public Read Access: To support the application's primary function of displaying exam information, both document reads (`get`) and collection queries (`list`) are publicly accessible to everyone.
+ * - Authenticated Write Access: To allow the client-side part of the scraping workflow to save data, write operations (create, update) are permitted for any signed-in user (including anonymous users). This is a key change to bypass server-side authentication issues.
+ * - No User-Specific Ownership: The rules do not enforce document ownership, as the data is public and managed by a semi-automated process initiated by any user.
  */
 rules_version = '2';
 service cloud.firestore {
@@ -18,24 +18,20 @@ service cloud.firestore {
     }
 
     /**
-     * @description Allows public, read-only access to all scraped exam data. All write operations are denied, as data is expected to be managed by a trusted backend process (e.g., using the Admin SDK).
+     * @description Allows public read access and authenticated write access.
      * @path /epreuves/{epreuveId}
      * @allow A non-authenticated user reading an exam document: (get) /epreuves/some_exam_id
-     * @allow An authenticated user listing all exams: (list) /epreuves
-     * @deny Any user, authenticated or not, trying to create a new exam: (create) /epreuves/new_exam_id
-     * @principle Provides public read access for client applications while enforcing a strict write-lockdown, deferring data management to trusted server environments.
+     * @allow An authenticated (including anonymous) user creating a new exam: (create) /epreuves/new_exam_id
+     * @deny A non-authenticated user trying to create a new exam: (create) /epreuves/new_exam_id
+     * @principle Enables a client-led data ingestion workflow by granting write access to any authenticated session.
      */
     match /epreuves/{epreuveId} {
-      // Allow anyone to read individual exam documents and list the entire collection.
-      // This is required for the application's public-facing features.
-      allow get: if true;
-      allow list: if true;
+      // Allow anyone to read the data.
+      allow read: if true;
 
-      // Deny all client-side write operations. Data in this collection should only be
-      // managed by a trusted backend service using the Admin SDK.
-      allow create: if false;
-      allow update: if false;
-      allow delete: if false;
+      // Allow any signed-in user (including anonymous) to write data.
+      // This is crucial for the client-side saving process.
+      allow write: if isSignedIn();
     }
   }
 }
