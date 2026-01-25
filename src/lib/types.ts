@@ -8,10 +8,4 @@ export type Epreuve = {
   scrapedAt: Date;
 };
 
-export type ScrapingProgress = {
-  type: 'progress' | 'complete' | 'error' | 'info';
-  message: string;
-  totalPages?: number;
-  currentPage?: number;
-  totalScraped?: number;
-};
+// ScrapingProgress type removed as the component using it is disabled.

@@ -1,5 +1,3 @@
-import ScraperDashboard from '@/components/scraper-dashboard';
-import EpreuvesTable from '@/components/epreuves-table';
 import {
   Card,
   CardHeader,
@@ -24,21 +22,19 @@ export default function Home() {
       </header>
 
       <main className="container mx-auto p-4 py-8 md:p-8">
-        <div className="grid gap-8">
-          <ScraperDashboard />
-          <Card className="overflow-hidden shadow-sm">
-            <CardHeader>
-              <CardTitle>Recently Scraped Exams</CardTitle>
-              <CardDescription>
-                A list of the most recently scraped exam papers from
-                sujetexa.com.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <EpreuvesTable />
-            </CardContent>
-          </Card>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Prêt à commencer</CardTitle>
+            <CardDescription>
+              L'application a été réinitialisée à un état de base stable. Nous
+              allons maintenant reconstruire les fonctionnalités, étape par
+              étape.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p>Prochaine étape : afficher les données de Firestore.</p>
+          </CardContent>
+        </Card>
       </main>
     </div>
   );
