@@ -1,7 +1,7 @@
 'use client';
 
 import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
-import { collection, query, where, documentId, limit, doc, setDoc, deleteDoc, orderBy, getDocs, QueryDocumentSnapshot, startAfter } from 'firebase/firestore';
+import { collection, query, where, doc, setDoc, deleteDoc, orderBy, getDocs, QueryDocumentSnapshot, startAfter, limit } from 'firebase/firestore';
 import type { Epreuve, Favorite } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -23,7 +23,7 @@ import type { WithId } from '@/firebase/firestore/use-collection';
 
 const PAGE_SIZE = 20;
 
-export default function EpreuvesList({ searchQuery }: { searchQuery?: string }) {
+export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuery?: string, selectedTags?: string[] }) {
   const firestore = useFirestore();
   const { user } = useUser();
   const router = useRouter();
@@ -46,6 +46,8 @@ export default function EpreuvesList({ searchQuery }: { searchQuery?: string }) 
     return new Set(favorites?.map(fav => fav.id) || []);
   }, [favorites]);
 
+  const stringifiedTags = JSON.stringify(selectedTags);
+
   const fetchAndSetEpreuves = useCallback(async (currentLastDoc: QueryDocumentSnapshot | null) => {
     if (!firestore) return;
 
@@ -59,12 +61,22 @@ export default function EpreuvesList({ searchQuery }: { searchQuery?: string }) 
     try {
         const epreuvesCollection = collection(firestore, 'epreuves');
         const search = searchQuery?.trim() || '';
-        let q;
+        const tags = selectedTags || [];
         
-        const commonConstraints = [orderBy('titre')];
+        let q;
+        const commonConstraints: any[] = [];
+        
         if (search) {
+            commonConstraints.push(orderBy('titre'));
             commonConstraints.push(where('titre', '>=', search));
             commonConstraints.push(where('titre', '<=', search + '\uf8ff'));
+        } else if (tags.length > 0) {
+            // Firestore requires a composite index for this query. 
+            // The error message will guide the user to create it if it's missing.
+            commonConstraints.push(where('tags', 'array-contains-any', tags));
+            commonConstraints.push(orderBy('titre'));
+        } else {
+            commonConstraints.push(orderBy('titre'));
         }
 
         if (isLoadMore) {
@@ -92,7 +104,8 @@ export default function EpreuvesList({ searchQuery }: { searchQuery?: string }) 
         setIsLoading(false);
         setIsLoadingMore(false);
     }
-  }, [firestore, searchQuery]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firestore, searchQuery, stringifiedTags]);
 
   // Effect for initial fetch and search changes
   useEffect(() => {
@@ -159,6 +172,15 @@ export default function EpreuvesList({ searchQuery }: { searchQuery?: string }) 
                 <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond à votre recherche "{searchQuery}".</p>
             </div>
         )
+    }
+    if (selectedTags && selectedTags.length > 0) {
+      return (
+          <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">
+              <SearchX className="mx-auto h-12 w-12 text-muted-foreground/50" />
+              <h3 className="mt-4 text-2xl font-semibold">Aucun Résultat</h3>
+              <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond aux tags sélectionnés.</p>
+          </div>
+      )
     }
     return (
         <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">

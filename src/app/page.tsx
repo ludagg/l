@@ -8,9 +8,11 @@ import UserNav from '@/components/auth/user-nav';
 import { Input } from '@/components/ui/input';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
+import TagFilter from '@/components/tag-filter';
 
 export default function OnBuchLibrary() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const { user, isUserLoading } = useUser();
   const router = useRouter();
 
@@ -29,6 +31,20 @@ export default function OnBuchLibrary() {
       </div>
     );
   }
+
+  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setSearchQuery(e.target.value);
+    if (e.target.value !== '') {
+      setSelectedTags([]);
+    }
+  };
+
+  const handleTagsChange = (tags: string[]) => {
+    setSelectedTags(tags);
+    if (tags.length > 0) {
+      setSearchQuery('');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-zinc-950">
@@ -62,15 +78,23 @@ export default function OnBuchLibrary() {
           </p>
         </div>
 
-        <div className="relative mx-auto mb-12 max-w-2xl">
-          <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Rechercher une épreuve par son titre..."
-            className="w-full rounded-full bg-background py-6 pl-12 pr-4 text-base shadow-sm transition-all focus:shadow-md focus:ring-2 focus:ring-primary/50"
-          />
+        <div className="mx-auto mb-12 grid max-w-2xl gap-4">
+          <div className="relative">
+            <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={searchQuery}
+              onChange={handleSearchChange}
+              placeholder="Rechercher une épreuve par son titre..."
+              className="w-full rounded-full bg-background py-6 pl-12 pr-4 text-base shadow-sm transition-all focus:shadow-md focus:ring-2 focus:ring-primary/50"
+            />
+          </div>
+          <Suspense fallback={<Skeleton className="h-11 w-full" />}>
+            <TagFilter
+              selectedTags={selectedTags}
+              onChange={handleTagsChange}
+            />
+          </Suspense>
         </div>
 
         <Suspense
@@ -85,7 +109,7 @@ export default function OnBuchLibrary() {
             </div>
           }
         >
-          <EpreuvesList searchQuery={searchQuery} />
+          <EpreuvesList searchQuery={searchQuery} selectedTags={selectedTags} />
         </Suspense>
       </main>
     </div>
