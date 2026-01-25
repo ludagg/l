@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import axios from 'axios';
-import * as cheerio from 'cheerio';
+import { load } from 'cheerio';
 import crypto from 'crypto';
 import { db } from '@/lib/firebase-admin';
 import type { Epreuve, ScrapingProgress } from '@/lib/types';
@@ -55,7 +55,7 @@ async function getTotalPages(controller: ReadableStreamDefaultController<any>) {
   try {
     sendProgress(controller, { type: 'info', message: 'Determining total pages...' });
     const { data } = await axios.get(TARGET_URL, { headers: { 'User-Agent': USER_AGENT } });
-    const $ = cheerio.load(data);
+    const $ = load(data);
     const lastPageLink = $('.pagination a.last').attr('href');
     if (lastPageLink) {
       const match = lastPageLink.match(/page\/(\d+)\//);
@@ -81,7 +81,7 @@ async function fetchAndParsePage(
   const url = page > 1 ? `${TARGET_URL}index.php/page/${page}/` : TARGET_URL;
   try {
     const { data } = await axios.get(url, { headers: { 'User-Agent': USER_AGENT } });
-    const $ = cheerio.load(data);
+    const $ = load(data);
     const epreuves: Epreuve[] = [];
 
     $('.post').each((_index, element) => {
