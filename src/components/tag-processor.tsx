@@ -79,8 +79,9 @@ export default function TagProcessor() {
           const batch = writeBatch(firestore);
           const tagsCollection = collection(firestore, 'tags');
           allTags.forEach((count, name) => {
-              // Use lowercase tag name as document ID for consistency and to avoid duplicates
-              const tagDoc = doc(tagsCollection, name.toLowerCase());
+              // Document IDs cannot contain forward slashes. We replace them with underscores.
+              const docId = name.toLowerCase().replace(/\//g, '_');
+              const tagDoc = doc(tagsCollection, docId);
               batch.set(tagDoc, { name: name, epreuveCount: count });
           });
           await batch.commit();
