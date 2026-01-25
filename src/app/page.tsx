@@ -3,6 +3,7 @@ import { BookOpen } from 'lucide-react';
 import EpreuvesList from '@/components/epreuves-list';
 import { Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
+import UserNav from '@/components/auth/user-nav';
 
 export default function OnBuchLibrary() {
   return (
@@ -15,25 +16,35 @@ export default function OnBuchLibrary() {
               OnBuch Library
             </h1>
           </div>
+          <Suspense fallback={<Skeleton className="h-8 w-24" />}>
+            <UserNav />
+          </Suspense>
         </div>
       </header>
 
       <main className="container mx-auto p-4 py-8 md:p-8">
-         <div className="mb-12 space-y-4 rounded-xl bg-primary/5 p-8 text-center">
-            <h2 className="text-3xl font-bold tracking-tighter sm:text-4xl md:text-5xl">Bienvenue sur OnBuch Library</h2>
-            <p className="mx-auto max-w-[700px] text-muted-foreground md:text-xl">
-                Découvrez et téléchargez des centaines de sujets d'examen pour vous préparer.
-            </p>
+        <div className="mb-12 space-y-4 rounded-xl bg-primary/5 p-8 text-center shadow-inner">
+          <h2 className="text-3xl font-bold tracking-tighter sm:text-4xl md:text-5xl">
+            Bienvenue sur OnBuch Library
+          </h2>
+          <p className="mx-auto max-w-[700px] text-muted-foreground md:text-xl">
+            Découvrez et téléchargez des centaines de sujets d'examen pour vous
+            préparer.
+          </p>
         </div>
-        
-        <Suspense fallback={<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <Skeleton className="h-56 w-full" />
-            <Skeleton className="h-56 w-full" />
-            <Skeleton className="h-56 w-full" />
-            <Skeleton className="h-56 w-full md:hidden lg:block" />
-            <Skeleton className="h-56 w-full hidden lg:block" />
-            <Skeleton className="h-56 w-full hidden lg:block" />
-        </div>}>
+
+        <Suspense
+          fallback={
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <Skeleton className="h-56 w-full" />
+              <Skeleton className="h-56 w-full" />
+              <Skeleton className="h-56 w-full" />
+              <Skeleton className="h-56 w-full md:hidden lg:block" />
+              <Skeleton className="h-56 w-full hidden lg:block" />
+              <Skeleton className="h-56 w-full hidden lg:block" />
+            </div>
+          }
+        >
           <EpreuvesList />
         </Suspense>
       </main>

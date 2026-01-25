@@ -13,3 +13,10 @@ export type ScrapingProgress = {
   scraped: number;
   currentUrl: string;
 };
+
+export type UserProfile = {
+  id: string;
+  email: string;
+  displayName?: string;
+  createdAt: string; // Storing as ISO string
+};

@@ -68,12 +68,39 @@
       "required": [
         "scrapedAt"
       ]
+    },
+    "UserProfile": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "UserProfile",
+      "type": "object",
+      "description": "Represents a user's profile information.",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "The user's email address."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "The user's display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of when the user account was created."
+        }
+      },
+      "required": [
+        "email",
+        "createdAt"
+      ]
     }
   },
   "auth": {
     "providers": [
       "password",
-      "anonymous"
+      "anonymous",
+      "google.com"
     ]
   },
   "firestore": {
@@ -109,8 +136,24 @@
             }
           ]
         }
+      },
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "UserProfile",
+          "schema": {
+            "$ref": "#/backend/entities/UserProfile"
+          },
+          "description": "Collection to store user profile data.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The user's unique ID, matching their Firebase Auth UID."
+            }
+          ]
+        }
       }
     ],
-    "reasoning": "Given the scraping nature of the application and the requirement to store exam data, a flat collection structure is the most suitable approach. The `epreuves` collection will store each exam as a document. Since there are no user-specific data or collaborative features, there is no need for user-related subcollections or membership maps. This structure simplifies the security rules as access control is primarily based on administrative privileges for managing the scraped data.\n\nThe structure achieves Authorization Independence because the scraping process is automated and doesn't rely on user-specific contexts or hierarchical authorization. QAPs are supported because the `epreuves` collection allows for listing all exams without complex filtering based on user roles. Access is managed at the collection level, ensuring consistent security for all documents within it."
+    "reasoning": "Given the scraping nature of the application and the requirement to store exam data, a flat collection structure is the most suitable approach. The `epreuves` collection will store each exam as a document. The `users` collection stores user-specific data, with document IDs matching Firebase Auth UIDs to enforce ownership via security rules. This structure simplifies security rules as access control is based on administrative privileges for scraped data and user ownership for profiles."
   }
 }
