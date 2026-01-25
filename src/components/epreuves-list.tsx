@@ -1,7 +1,7 @@
 'use client';
 
 import { useFirestore } from '@/firebase';
-import { collection, query, where, orderBy, getDocs, QueryDocumentSnapshot, startAfter, limit } from 'firebase/firestore';
+import { collection, query, where, orderBy, getDocs, QueryDocumentSnapshot, startAfter, limit, documentId } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -50,22 +50,31 @@ export default function EpreuvesList({ searchQuery, selectedTags, selectedYear }
         
         const search = searchQuery?.trim() || '';
         const tags = selectedTags || [];
+        let needsDefaultOrderBy = false;
 
         if (search) {
             const searchKeywords = getSearchKeywords(search);
             if (searchKeywords.length > 0) {
                 constraints.push(where('titreKeywords', 'array-contains-all', searchKeywords));
             }
+            needsDefaultOrderBy = true;
         } else if (tags.length > 0) {
             constraints.push(where('tags', 'array-contains-any', tags));
+            needsDefaultOrderBy = true;
         } else if (selectedYear) {
             const startDate = new Date(selectedYear, 0, 1).toISOString();
             const endDate = new Date(selectedYear + 1, 0, 1).toISOString();
             constraints.push(where('scrapedAt', '>=', startDate));
             constraints.push(where('scrapedAt', '<', endDate));
+            constraints.push(orderBy('scrapedAt', 'desc'));
+        } else {
+             constraints.push(orderBy('scrapedAt', 'desc'));
         }
         
-        constraints.push(orderBy('scrapedAt', 'desc'));
+        if (needsDefaultOrderBy) {
+             // Order by document ID to allow pagination when filtering by tags or search
+            constraints.push(orderBy(documentId()));
+        }
         
         if (isLoadMore && currentLastDoc) {
             constraints.push(startAfter(currentLastDoc));
