@@ -52,6 +52,22 @@
         "pdfLink",
         "scrapedAt"
       ]
+    },
+    "ScrapedPage": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ScrapedPage",
+      "type": "object",
+      "description": "Stores a record of a page number that has been successfully scraped.",
+      "properties": {
+        "scrapedAt": {
+          "type": "string",
+          "description": "The date and time when the page was scraped.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "scrapedAt"
+      ]
     }
   },
   "auth": {
@@ -74,6 +90,22 @@
             {
               "name": "epreuveId",
               "description": "Unique identifier for the Epreuve entity, generated as an MD5 hash of the title and date."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/scrapedPages/{pageId}",
+        "definition": {
+          "entityName": "ScrapedPage",
+          "schema": {
+            "$ref": "#/backend/entities/ScrapedPage"
+          },
+          "description": "Collection to store the page numbers that have already been scraped. The document ID is the page number.",
+          "params": [
+            {
+              "name": "pageId",
+              "description": "The page number (as a string) that was scraped."
             }
           ]
         }

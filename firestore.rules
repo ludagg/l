@@ -18,7 +18,7 @@ service cloud.firestore {
     }
 
     /**
-     * @description Allows public read access and authenticated write access.
+     * @description Allows public read access and authenticated write access for exam data.
      * @path /epreuves/{epreuveId}
      * @allow A non-authenticated user reading an exam document: (get) /epreuves/some_exam_id
      * @allow An authenticated (including anonymous) user creating a new exam: (create) /epreuves/new_exam_id
@@ -32,6 +32,17 @@ service cloud.firestore {
       // Allow any signed-in user (including anonymous) to write data.
       // This is crucial for the client-side saving process.
       allow write: if isSignedIn();
+    }
+
+    /**
+     * @description Allows tracking of which pages have been scraped.
+     * @path /scrapedPages/{pageId}
+     * @allow An authenticated user reading or writing a scraped page record.
+     * @principle Supports the client-side workflow of checking for and recording scraped pages.
+     */
+    match /scrapedPages/{pageId} {
+      // Allow any signed-in user to read/write scraped page records.
+      allow read, write: if isSignedIn();
     }
   }
 }
