@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import axios from 'axios';
-import cheerio from 'cheerio';
+import * as cheerio from 'cheerio';
 import crypto from 'crypto';
 import { db } from '@/lib/firebase-admin';
 import type { Epreuve, ScrapingProgress } from '@/lib/types';
