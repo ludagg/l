@@ -1,11 +1,15 @@
+
 import type { Metadata } from 'next';
 import './globals.css';
 import { Toaster } from '@/components/ui/toaster';
 import { FirebaseClientProvider } from '@/firebase/client-provider';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { UserCog } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Sujetexa Scraper',
-  description: 'A tool to scrape and store exam data from sujetexa.com',
+  title: 'OnBuch Library',
+  description: "Découvrez et téléchargez des centaines de sujets d'examen.",
 };
 
 export default function RootLayout({
@@ -30,6 +34,13 @@ export default function RootLayout({
       <body className="font-body antialiased">
         <FirebaseClientProvider>{children}</FirebaseClientProvider>
         <Toaster />
+        <div className="absolute bottom-4 right-4 z-50">
+            <Button asChild variant="outline" size="icon" className="h-12 w-12 rounded-full border-2 bg-background/80 shadow-lg backdrop-blur-sm">
+                <Link href="/admin" title="Administration">
+                    <UserCog className="h-6 w-6" />
+                </Link>
+            </Button>
+        </div>
       </body>
     </html>
   );
