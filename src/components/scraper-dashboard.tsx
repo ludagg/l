@@ -15,7 +15,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Rocket, AlertCircle, CheckCircle, Database, User as UserIcon } from 'lucide-react';
 import { useUser, useAuth, useFirestore } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { doc, setDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
+import { doc, collection, getDocs, writeBatch, increment } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -106,6 +106,22 @@ export default function ScraperDashboard() {
               const docRef = doc(firestore, 'epreuves', item.id);
               const epreuveData: Epreuve = { ...item, scrapedAt: new Date().toISOString() };
               batch.set(docRef, epreuveData, { merge: true });
+
+              // Process tags for this epreuve
+              if (item.tags && Array.isArray(item.tags)) {
+                const uniqueTagsInEpreuve = new Set(
+                    item.tags.map((tag: string) => tag.trim()).filter(Boolean)
+                );
+                
+                uniqueTagsInEpreuve.forEach(tagName => {
+                    const tagId = tagName.toLowerCase().replace(/\//g, '_');
+                    const tagRef = doc(firestore, 'tags', tagId);
+                    batch.set(tagRef, {
+                        name: tagName,
+                        epreuveCount: increment(1)
+                    }, { merge: true });
+                });
+              }
             });
             savedCountInBatch = scrapedData.length;
           }
@@ -147,7 +163,7 @@ export default function ScraperDashboard() {
             <div className="space-y-1.5">
                 <CardTitle>Tableau de bord du Scraper</CardTitle>
                 <CardDescription>
-                  Lancez le processus pour collecter les épreuves et les enregistrer dans la base de données.
+                  Lancez le processus pour collecter les épreuves, les enregistrer dans la base de données, et mettre à jour les tags associés en temps réel.
                 </CardDescription>
             </div>
             <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
