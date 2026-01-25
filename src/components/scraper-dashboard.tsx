@@ -64,25 +64,25 @@ export default function ScraperDashboard() {
       
       const pagesToScrape = Array.from({ length: numPages }, (_, i) => startPage + i);
 
-      // 2. Define a progress handler to update the UI safely from parallel tasks
-      const onProgress = (result: { status: 'success' | 'skipped' | 'error', count: number }) => {
-        setProgress(current => {
-          if (!current) return null;
-          return {
-            ...current,
-            currentPage: current.currentPage + 1,
-            savedThisSession: result.status === 'success' ? current.savedThisSession + result.count : current.savedThisSession,
-            skippedCount: result.status === 'skipped' ? current.skippedCount + 1 : current.skippedCount,
-          };
-        });
-      };
+      let savedThisSession = 0;
+      let skippedThisSession = 0;
+      let errorsThisSession = 0;
 
-      // 3. Create an array of promises, one for each page to be scraped.
-      const scrapingPromises = pagesToScrape.map(page => (async () => {
+      // 2. Process pages sequentially to be gentler on the database and services
+      for (let i = 0; i < pagesToScrape.length; i++) {
+        const page = pagesToScrape[i];
+
+        // Update progress for the current page
+        setProgress(current => ({
+          ...current!,
+          currentPage: i + 1,
+          savedThisSession: savedThisSession,
+          skippedCount: skippedThisSession,
+        }));
+        
         if (alreadyScrapedPages.has(page)) {
-          const result = { status: 'skipped' as const, count: 0 };
-          onProgress(result);
-          return result;
+          skippedThisSession++;
+          continue;
         }
 
         try {
@@ -99,7 +99,7 @@ export default function ScraperDashboard() {
 
           // Use a batch write for atomicity and performance
           const batch = writeBatch(firestore);
-          let savedCount = 0;
+          let savedCountInBatch = 0;
 
           if (scrapedData && scrapedData.length > 0) {
             scrapedData.forEach((item: any) => {
@@ -107,7 +107,7 @@ export default function ScraperDashboard() {
               const epreuveData: Epreuve = { ...item, scrapedAt: new Date().toISOString() };
               batch.set(docRef, epreuveData, { merge: true });
             });
-            savedCount = scrapedData.length;
+            savedCountInBatch = scrapedData.length;
           }
 
           // Mark this page as scraped
@@ -116,27 +116,17 @@ export default function ScraperDashboard() {
           
           await batch.commit();
           
-          const result = { status: 'success' as const, count: savedCount };
-          onProgress(result);
-          return result;
+          savedThisSession += savedCountInBatch;
+
         } catch (error) {
           console.error(`Échec du scraping de la page ${page}:`, error);
-          const result = { status: 'error' as const, count: 0 };
-          onProgress(result);
-          return result;
+          errorsThisSession++;
         }
-      })());
-
-      // 4. Wait for all scraping tasks to complete
-      const results = await Promise.all(scrapingPromises);
+      }
       
-      const totalSaved = results.filter(r => r.status === 'success').reduce((sum, r) => sum + r.count, 0);
-      const totalSkipped = results.filter(r => r.status === 'skipped').length;
-      const totalErrors = results.filter(r => r.status === 'error').length;
-      
-      let message = `Opération terminée. ${totalSaved} épreuve(s) enregistrée(s). ${totalSkipped} page(s) ont été sautées.`;
-      if (totalErrors > 0) {
-        message += ` ${totalErrors} page(s) en erreur (voir la console pour les détails).`;
+      let message = `Opération terminée. ${savedThisSession} épreuve(s) enregistrée(s). ${skippedThisSession} page(s) ont été sautées.`;
+      if (errorsThisSession > 0) {
+        message += ` ${errorsThisSession} page(s) en erreur (voir la console pour les détails).`;
       }
       setSuccessMessage(message);
 

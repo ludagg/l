@@ -16,7 +16,8 @@ import { useFirestore } from '@/firebase';
 import { collection, getDocs, query, writeBatch, doc, orderBy, startAfter, limit, DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
 
-const BATCH_SIZE = 500; // Process 500 documents at a time
+const BATCH_READ_SIZE = 500; // Process 500 documents at a time for reading
+const BATCH_WRITE_SIZE = 500; // Firestore's limit for batch writes
 
 export default function TagProcessor() {
   const [isLoading, setIsLoading] = useState(false);
@@ -45,10 +46,11 @@ export default function TagProcessor() {
       let isDone = false;
       let totalProcessed = 0;
 
+      // Read all epreuves in batches to avoid overwhelming memory
       while (!isDone) {
         const q = lastVisible 
-          ? query(epreuvesCollection, orderBy('titre'), startAfter(lastVisible), limit(BATCH_SIZE))
-          : query(epreuvesCollection, orderBy('titre'), limit(BATCH_SIZE));
+          ? query(epreuvesCollection, orderBy('titre'), startAfter(lastVisible), limit(BATCH_READ_SIZE))
+          : query(epreuvesCollection, orderBy('titre'), limit(BATCH_READ_SIZE));
         
         const querySnapshot = await getDocs(q);
 
@@ -75,16 +77,23 @@ export default function TagProcessor() {
         setProgress({ processed: totalProcessed, uniqueTags: allTags.size });
       }
 
+      // Write all tags in batches to avoid hitting Firestore 500-operation limit
       if (allTags.size > 0) {
-          const batch = writeBatch(firestore);
           const tagsCollection = collection(firestore, 'tags');
-          allTags.forEach((count, name) => {
-              // Document IDs cannot contain forward slashes. We replace them with underscores.
-              const docId = name.toLowerCase().replace(/\//g, '_');
-              const tagDoc = doc(tagsCollection, docId);
-              batch.set(tagDoc, { name: name, epreuveCount: count });
-          });
-          await batch.commit();
+          const tagEntries = Array.from(allTags.entries());
+          
+          for (let i = 0; i < tagEntries.length; i += BATCH_WRITE_SIZE) {
+              const batch = writeBatch(firestore);
+              const chunk = tagEntries.slice(i, i + BATCH_WRITE_SIZE);
+              
+              chunk.forEach(([name, count]) => {
+                  const docId = name.toLowerCase().replace(/\//g, '_');
+                  const tagDoc = doc(tagsCollection, docId);
+                  batch.set(tagDoc, { name: name, epreuveCount: count }, { merge: true });
+              });
+              
+              await batch.commit();
+          }
       }
 
       setSuccessMessage(`Opération terminée. ${allTags.size} tags uniques ont été extraits de ${totalProcessed} épreuves et sauvegardés.`);
