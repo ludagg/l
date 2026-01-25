@@ -1,3 +1,4 @@
+'use client';
 
 import {
   Card,
@@ -9,13 +10,34 @@ import {
 import Link from 'next/link';
 import ScraperDashboard from '@/components/scraper-dashboard';
 import EpreuvesTable from '@/components/epreuves-table';
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import UserNav from '@/components/auth/user-nav';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Loader2 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { useUser } from '@/firebase';
+import { useRouter } from 'next/navigation';
 
 export default function AdminPage() {
+  const { user, isUserLoading } = useUser();
+  const router = useRouter();
+
+  useEffect(() => {
+    // If auth state is loaded and there's no user, redirect to login
+    if (!isUserLoading && !user) {
+      router.push('/login');
+    }
+  }, [isUserLoading, user, router]);
+
+  // While checking auth, show a loader to prevent content flashing
+  if (isUserLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-zinc-900">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-zinc-900/50">
       <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-sm">
