@@ -23,9 +23,14 @@ export default function AdminPage() {
           <div className="flex items-center gap-4">
             <Link href="/" className="flex items-center gap-3">
               <BookOpen className="h-8 w-8 text-primary" />
-              <h1 className="hidden font-headline text-2xl font-bold tracking-tight md:block">
-                OnBuch Library
-              </h1>
+              <div className="hidden flex-col md:flex">
+                <span className="font-headline text-xl font-bold leading-tight text-muted-foreground">
+                  OnBuch
+                </span>
+                <span className="text-xs font-medium leading-tight">
+                  Library
+                </span>
+              </div>
             </Link>
             <Separator orientation="vertical" className="h-8" />
             <h2 className="font-headline text-xl font-bold tracking-tight">

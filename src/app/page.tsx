@@ -12,9 +12,14 @@ export default function OnBuchLibrary() {
         <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-8">
           <div className="flex items-center gap-3">
             <BookOpen className="h-8 w-8 text-primary" />
-            <h1 className="font-headline text-2xl font-bold tracking-tight">
-              OnBuch Library
-            </h1>
+            <div className="flex flex-col">
+              <span className="font-headline text-xl font-bold leading-tight text-muted-foreground">
+                OnBuch
+              </span>
+              <span className="text-xs font-medium leading-tight">
+                Library
+              </span>
+            </div>
           </div>
           <Suspense fallback={<Skeleton className="h-8 w-24" />}>
             <UserNav />
