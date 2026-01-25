@@ -18,6 +18,34 @@ export default function OnBuchLibrary() {
   const [isBannerOpen, setIsBannerOpen] = useState(true);
   const { user, isUserLoading } = useUser();
   const router = useRouter();
+  
+  const [docCount, setDocCount] = useState(0);
+  const endValue = 20000;
+  const duration = 2000; // 2 seconds
+
+  useEffect(() => {
+    let startTime: number | null = null;
+    let animationFrameId: number;
+
+    const animateCount = (timestamp: number) => {
+      if (!startTime) {
+        startTime = timestamp;
+      }
+      const progress = timestamp - startTime;
+      const currentCount = Math.min(Math.floor(endValue * (progress / duration)), endValue);
+      setDocCount(currentCount);
+
+      if (progress < duration) {
+        animationFrameId = requestAnimationFrame(animateCount);
+      }
+    };
+
+    animationFrameId = requestAnimationFrame(animateCount);
+
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+    };
+  }, []); // Run only once on mount
 
   useEffect(() => {
     // If auth state is loaded and there's no user, redirect to login
@@ -103,11 +131,10 @@ export default function OnBuchLibrary() {
       <main className="container mx-auto p-4 py-8 md:p-8">
         <div className="mb-8 space-y-4 text-center">
           <h2 className="font-headline text-4xl font-bold tracking-tighter sm:text-5xl md:text-6xl">
-            Votre Bibliothèque de Sujets
+            OnBuch Library
           </h2>
-          <p className="mx-auto max-w-[700px] text-muted-foreground md:text-xl">
-            Découvrez et téléchargez des centaines de sujets d'examen pour vous
-            préparer.
+          <p className="mx-auto max-w-[700px] font-medium text-muted-foreground md:text-xl">
+            +{docCount.toLocaleString('fr-FR')} Documents
           </p>
         </div>
 
