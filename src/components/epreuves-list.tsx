@@ -55,7 +55,10 @@ export default function EpreuvesList({ searchQuery, selectedTags, selectedYear }
         if (search) {
             const searchKeywords = getSearchKeywords(search);
             if (searchKeywords.length > 0) {
-                constraints.push(where('titreKeywords', 'array-contains-all', searchKeywords));
+                // Correct way: Chain multiple 'array-contains' for an AND effect
+                searchKeywords.forEach(keyword => {
+                    constraints.push(where('titreKeywords', 'array-contains', keyword));
+                });
             }
             needsDefaultOrderBy = true;
         } else if (tags.length > 0) {
