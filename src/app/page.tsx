@@ -30,13 +30,13 @@ export default function Home() {
         
         <Card>
           <CardHeader>
-            <CardTitle>Épreuves Récentes</CardTitle>
+            <CardTitle>Total des Épreuves</CardTitle>
             <CardDescription>
-              Voici la liste des épreuves collectées depuis la base de données.
+              Le nombre total d'épreuves collectées et enregistrées dans la base de données.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+            <Suspense fallback={<Skeleton className="h-16 w-full" />}>
               <EpreuvesTable />
             </Suspense>
           </CardContent>
