@@ -9,6 +9,8 @@ import { BookOpen, Loader2 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
+import EpreuvesTable from '@/components/epreuves-table';
+import TagProcessor from '@/components/tag-processor';
 
 export default function AdminPage() {
   const { user, isUserLoading } = useUser();
@@ -58,7 +60,9 @@ export default function AdminPage() {
       </header>
 
       <main className="container mx-auto grid gap-8 p-4 py-8 md:p-8">
+        <EpreuvesTable />
         <ScraperDashboard />
+        <TagProcessor />
       </main>
     </div>
   );
