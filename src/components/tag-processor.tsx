@@ -11,20 +11,24 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
-import { Tags, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { Tags, AlertCircle, CheckCircle, Loader2, Copy } from 'lucide-react';
 import { useFirestore } from '@/firebase';
-import { collection, getDocs, query, writeBatch, doc, orderBy, startAfter, limit, DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import { collection, getDocs, query, orderBy, startAfter, limit, DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
+import { Textarea } from '@/components/ui/textarea';
+import { useToast } from '@/hooks/use-toast';
 
-const BATCH_READ_SIZE = 500; // Process 500 documents at a time for reading
-const BATCH_WRITE_SIZE = 500; // Firestore's limit for batch writes
+const BATCH_READ_SIZE = 500;
 
 export default function TagProcessor() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ processed: number, uniqueTags: number } | null>(null);
+  const [extractedTags, setExtractedTags] = useState<string[] | null>(null);
+  
   const firestore = useFirestore();
+  const { toast } = useToast();
 
   const handleProcessTags = async () => {
     if (!firestore) {
@@ -35,9 +39,10 @@ export default function TagProcessor() {
     setIsLoading(true);
     setError(null);
     setSuccessMessage(null);
+    setExtractedTags(null);
     setProgress({ processed: 0, uniqueTags: 0 });
 
-    const allTags = new Map<string, number>();
+    const allTags = new Set<string>();
     
     try {
       const epreuvesCollection = collection(firestore, 'epreuves');
@@ -46,7 +51,6 @@ export default function TagProcessor() {
       let isDone = false;
       let totalProcessed = 0;
 
-      // Read all epreuves in batches to avoid overwhelming memory
       while (!isDone) {
         const q = lastVisible 
           ? query(epreuvesCollection, orderBy('titre'), startAfter(lastVisible), limit(BATCH_READ_SIZE))
@@ -62,15 +66,10 @@ export default function TagProcessor() {
         querySnapshot.forEach((doc) => {
             const epreuve = doc.data() as Epreuve;
             if (epreuve.tags && Array.isArray(epreuve.tags)) {
-                // Use a Set to get unique tags for this specific document.
-                // This ensures we only count each tag once per epreuve.
-                const uniqueTagsInEpreuve = new Set(
-                    epreuve.tags.map(tag => typeof tag === 'string' ? tag.trim() : '').filter(Boolean)
-                );
-                
-                uniqueTagsInEpreuve.forEach(uniqueTag => {
-                    // Increment the count for each unique tag.
-                    allTags.set(uniqueTag, (allTags.get(uniqueTag) || 0) + 1);
+                epreuve.tags.forEach(tag => {
+                    if (typeof tag === 'string' && tag.trim()) {
+                        allTags.add(tag.trim());
+                    }
                 });
             }
         });
@@ -81,26 +80,14 @@ export default function TagProcessor() {
         setProgress({ processed: totalProcessed, uniqueTags: allTags.size });
       }
 
-      // Write all tags in batches to avoid hitting Firestore 500-operation limit
-      if (allTags.size > 0) {
-          const tagsCollection = collection(firestore, 'tags');
-          const tagEntries = Array.from(allTags.entries());
-          
-          for (let i = 0; i < tagEntries.length; i += BATCH_WRITE_SIZE) {
-              const batch = writeBatch(firestore);
-              const chunk = tagEntries.slice(i, i + BATCH_WRITE_SIZE);
-              
-              chunk.forEach(([name, count]) => {
-                  const docId = name.toLowerCase().replace(/\//g, '_');
-                  const tagDoc = doc(tagsCollection, docId);
-                  batch.set(tagDoc, { name: name, epreuveCount: count }, { merge: true });
-              });
-              
-              await batch.commit();
-          }
-      }
+      const sortedTags = Array.from(allTags).sort();
+      setExtractedTags(sortedTags);
 
-      setSuccessMessage(`Opération terminée. ${allTags.size} tags uniques ont été extraits de ${totalProcessed} épreuves et sauvegardés.`);
+      if (sortedTags.length > 0) {
+        setSuccessMessage(`Extraction terminée. ${sortedTags.length} tags uniques trouvés.`);
+      } else {
+        setSuccessMessage(`Opération terminée. Aucun tag trouvé dans ${totalProcessed} épreuves.`);
+      }
 
     } catch (err: any) {
         console.error("Erreur lors de l'extraction des tags:", err);
@@ -114,13 +101,22 @@ export default function TagProcessor() {
     }
   };
 
+  const handleCopy = () => {
+    if (extractedTags && extractedTags.length > 0) {
+      navigator.clipboard.writeText(extractedTags.join('\n'));
+      toast({
+        title: 'Copié dans le presse-papiers',
+        description: `${extractedTags.length} tags ont été copiés.`,
+      });
+    }
+  };
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Gestion des Tags</CardTitle>
+        <CardTitle>Extracteur de Tags</CardTitle>
         <CardDescription>
-          Lancez ce script pour analyser toutes les épreuves, extraire les tags uniques, et les sauvegarder dans une collection dédiée pour la recherche.
+          Lancez ce script pour analyser toutes les épreuves et générer une liste de tags uniques. Vous pourrez ensuite copier cette liste pour la traiter.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -152,11 +148,33 @@ export default function TagProcessor() {
             <AlertDescription>{successMessage}</AlertDescription>
           </Alert>
         )}
+
+        {!isLoading && extractedTags && extractedTags.length > 0 && (
+          <div className="space-y-2 pt-4">
+            <h4 className="font-medium">Tags extraits :</h4>
+            <div className="relative">
+              <Textarea
+                readOnly
+                value={extractedTags.join('\n')}
+                className="h-64 font-mono text-xs"
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                className="absolute right-2 top-2 h-7 w-7"
+                onClick={handleCopy}
+              >
+                <Copy className="h-4 w-4" />
+                <span className="sr-only">Copier la liste</span>
+              </Button>
+            </div>
+          </div>
+        )}
       </CardContent>
       <CardFooter>
         <Button onClick={handleProcessTags} disabled={isLoading}>
           <Tags className="mr-2 h-4 w-4" />
-          {isLoading ? 'Analyse en cours...' : 'Extraire et Mettre à Jour les Tags'}
+          {isLoading ? 'Analyse en cours...' : "Lancer l'Extraction des Tags"}
         </Button>
       </CardFooter>
     </Card>
