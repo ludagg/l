@@ -62,11 +62,15 @@ export default function TagProcessor() {
         querySnapshot.forEach((doc) => {
             const epreuve = doc.data() as Epreuve;
             if (epreuve.tags && Array.isArray(epreuve.tags)) {
-                epreuve.tags.forEach(tag => {
-                    const cleanTag = typeof tag === 'string' ? tag.trim() : '';
-                    if (cleanTag) {
-                        allTags.set(cleanTag, (allTags.get(cleanTag) || 0) + 1);
-                    }
+                // Use a Set to get unique tags for this specific document.
+                // This ensures we only count each tag once per epreuve.
+                const uniqueTagsInEpreuve = new Set(
+                    epreuve.tags.map(tag => typeof tag === 'string' ? tag.trim() : '').filter(Boolean)
+                );
+                
+                uniqueTagsInEpreuve.forEach(uniqueTag => {
+                    // Increment the count for each unique tag.
+                    allTags.set(uniqueTag, (allTags.get(uniqueTag) || 0) + 1);
                 });
             }
         });
