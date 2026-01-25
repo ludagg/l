@@ -15,7 +15,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Rocket, AlertCircle, CheckCircle, Database, User as UserIcon } from 'lucide-react';
 import { useUser, useAuth, useFirestore } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { doc, collection, getDocs, writeBatch, increment } from 'firebase/firestore';
+import { doc, collection, getDocs, writeBatch } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -106,22 +106,6 @@ export default function ScraperDashboard() {
               const docRef = doc(firestore, 'epreuves', item.id);
               const epreuveData: Epreuve = { ...item, scrapedAt: new Date().toISOString() };
               batch.set(docRef, epreuveData, { merge: true });
-
-              // Process tags for this epreuve
-              if (item.tags && Array.isArray(item.tags)) {
-                const uniqueTagsInEpreuve = new Set(
-                    item.tags.map((tag: string) => tag.trim()).filter(Boolean)
-                );
-                
-                uniqueTagsInEpreuve.forEach(tagName => {
-                    const tagId = tagName.toLowerCase().replace(/\//g, '_');
-                    const tagRef = doc(firestore, 'tags', tagId);
-                    batch.set(tagRef, {
-                        name: tagName,
-                        epreuveCount: increment(1)
-                    }, { merge: true });
-                });
-              }
             });
             savedCountInBatch = scrapedData.length;
           }

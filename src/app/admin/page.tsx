@@ -1,15 +1,7 @@
 'use client';
 
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from '@/components/ui/card';
 import Link from 'next/link';
 import ScraperDashboard from '@/components/scraper-dashboard';
-import EpreuvesTable from '@/components/epreuves-table';
 import { Suspense, useEffect } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import UserNav from '@/components/auth/user-nav';
@@ -17,7 +9,6 @@ import { BookOpen, Loader2 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
-import TagProcessor from '@/components/tag-processor';
 
 export default function AdminPage() {
   const { user, isUserLoading } = useUser();
@@ -68,25 +59,6 @@ export default function AdminPage() {
 
       <main className="container mx-auto grid gap-8 p-4 py-8 md:p-8">
         <ScraperDashboard />
-
-        <Suspense fallback={<Skeleton className="h-48 w-full" />}>
-          <TagProcessor />
-        </Suspense>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Total des Épreuves</CardTitle>
-            <CardDescription>
-              Le nombre total d'épreuves collectées et enregistrées dans la base
-              de données.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Suspense fallback={<Skeleton className="h-16 w-full" />}>
-              <EpreuvesTable />
-            </Suspense>
-          </CardContent>
-        </Card>
       </main>
     </div>
   );

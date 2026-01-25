@@ -2,8 +2,6 @@
 
 import * as React from 'react';
 import { ChevronsUpDown, X, Check } from 'lucide-react';
-import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
-import { collection } from 'firebase/firestore';
 
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -22,8 +20,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { Skeleton } from './ui/skeleton';
-import type { Tag } from '@/lib/types';
+import { PREDEFINED_TAGS } from '@/lib/tags';
 
 interface TagFilterProps {
   selectedTags: string[];
@@ -34,14 +31,6 @@ const MAX_SELECTED_TAGS = 10;
 
 export default function TagFilter({ selectedTags, onChange }: TagFilterProps) {
   const [open, setOpen] = React.useState(false);
-  const firestore = useFirestore();
-
-  const tagsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return collection(firestore, 'tags');
-  }, [firestore]);
-
-  const { data: allTags, isLoading } = useCollection<Tag>(tagsQuery);
 
   const handleSelect = (tagName: string) => {
     if (selectedTags.length < MAX_SELECTED_TAGS) {
@@ -54,15 +43,8 @@ export default function TagFilter({ selectedTags, onChange }: TagFilterProps) {
   };
 
   const sortedTags = React.useMemo(() => {
-    return allTags
-      ?.map(tag => tag)
-      .sort((a, b) => b.epreuveCount - a.epreuveCount) || [];
-  }, [allTags]);
-
-
-  if (isLoading) {
-    return <Skeleton className="h-11 w-full" />;
-  }
+    return [...PREDEFINED_TAGS].sort((a, b) => a.localeCompare(b));
+  }, []);
 
   return (
     <div className="space-y-2">
@@ -106,16 +88,16 @@ export default function TagFilter({ selectedTags, onChange }: TagFilterProps) {
                 <CommandEmpty>Aucun tag trouvé.</CommandEmpty>
                 <CommandGroup>
                     {sortedTags.map((tag) => {
-                        const isSelected = selectedTags.includes(tag.name);
+                        const isSelected = selectedTags.includes(tag);
                         return (
                             <CommandItem
-                                key={tag.id}
-                                value={tag.name}
+                                key={tag}
+                                value={tag}
                                 onSelect={() => {
                                     if (isSelected) {
-                                    handleUnselect(tag.name);
+                                    handleUnselect(tag);
                                     } else {
-                                    handleSelect(tag.name);
+                                    handleSelect(tag);
                                     }
                                 }}
                                 disabled={!isSelected && selectedTags.length >= MAX_SELECTED_TAGS}
@@ -128,8 +110,7 @@ export default function TagFilter({ selectedTags, onChange }: TagFilterProps) {
                                 )}>
                                     <Check className="h-4 w-4" />
                                 </div>
-                                <span>{tag.name}</span>
-                                <span className="ml-auto text-xs text-muted-foreground">{tag.epreuveCount}</span>
+                                <span>{tag}</span>
                             </CommandItem>
                         )
                     })}

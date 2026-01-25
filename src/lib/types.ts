@@ -21,8 +21,3 @@ export type UserProfile = {
   displayName?: string;
   createdAt: string; // Storing as ISO string
 };
-
-export type Tag = {
-  name: string;
-  epreuveCount: number;
-};
