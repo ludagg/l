@@ -121,8 +121,8 @@ export default function OnBuchLibrary() {
         </div>
       )}
 
-      <header className={`sticky z-10 border-b bg-background/80 backdrop-blur-sm ${isBannerOpen ? 'top-12' : 'top-0'}`}>
-        <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-8">
+      <header className={`sticky z-10 border-b bg-background/80 backdrop-blur-sm pointer-events-none ${isBannerOpen ? 'top-12' : 'top-0'}`}>
+        <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-8 pointer-events-auto">
           <div className="flex items-center gap-3">
             <BookOpen className="h-8 w-8 text-primary" />
             <div className="flex flex-col">
