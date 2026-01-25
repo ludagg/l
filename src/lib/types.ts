@@ -21,10 +21,6 @@ export type UserProfile = {
   createdAt: string; // Storing as ISO string
 };
 
-export type Favorite = {
-  savedAt: string; // Storing as ISO string
-};
-
 export type Tag = {
   name: string;
   epreuveCount: number;

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { Toaster } from '@/components/ui/toaster';
 import { FirebaseClientProvider } from '@/firebase/client-provider';
+import MobileNav from '@/components/mobile-nav';
 
 export const metadata: Metadata = {
   title: 'OnBuch Library',
@@ -29,7 +30,10 @@ export default function RootLayout({
         />
       </head>
       <body className="font-body antialiased">
-        <FirebaseClientProvider>{children}</FirebaseClientProvider>
+        <FirebaseClientProvider>
+          {children}
+          <MobileNav />
+        </FirebaseClientProvider>
         <Toaster />
       </body>
     </html>

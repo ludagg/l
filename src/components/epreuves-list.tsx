@@ -1,32 +1,21 @@
 'use client';
 
-import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
-import { collection, query, where, doc, setDoc, deleteDoc, orderBy, getDocs, QueryDocumentSnapshot, startAfter, limit } from 'firebase/firestore';
-import type { Epreuve, Favorite } from '@/lib/types';
+import { useFirestore, useMemoFirebase } from '@/firebase';
+import { collection, query, where, orderBy, getDocs, QueryDocumentSnapshot, startAfter, limit } from 'firebase/firestore';
+import type { Epreuve } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardFooter,
-} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { AlertCircle, Download, Star, SearchX, Loader2 } from 'lucide-react';
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import { cn } from '@/lib/utils';
+import { AlertCircle, SearchX, Loader2 } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
 import type { WithId } from '@/firebase/firestore/use-collection';
+import EpreuveCard from './epreuve-card';
 
 
 const PAGE_SIZE = 20;
 
 export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuery?: string, selectedTags?: string[] }) {
   const firestore = useFirestore();
-  const { user } = useUser();
-  const router = useRouter();
 
   const [epreuves, setEpreuves] = useState<WithId<Epreuve>[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,17 +23,6 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
   const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<Error | null>(null);
-
-  const favoritesQuery = useMemoFirebase(() => {
-    if (!firestore || !user) return null;
-    return collection(firestore, 'users', user.uid, 'favorites');
-  }, [firestore, user]);
-
-  const { data: favorites } = useCollection<Favorite>(favoritesQuery);
-
-  const favoriteIds = useMemo(() => {
-    return new Set(favorites?.map(fav => fav.id) || []);
-  }, [favorites]);
 
   const stringifiedTags = JSON.stringify(selectedTags);
 
@@ -119,28 +97,6 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
     }
   };
 
-  const handleFavoriteToggle = async (epreuveId: string) => {
-    if (!user) {
-        router.push('/login');
-        return;
-    }
-    if (!firestore) return;
-
-    const isFavorite = favoriteIds.has(epreuveId);
-    const favRef = doc(firestore, 'users', user.uid, 'favorites', epreuveId);
-
-    try {
-        if (isFavorite) {
-            await deleteDoc(favRef);
-        } else {
-            await setDoc(favRef, { savedAt: new Date().toISOString() });
-        }
-    } catch (error) {
-        console.error("Erreur lors de la mise à jour des favoris:", error);
-    }
-  };
-
-
   if (isLoading) {
     return (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -195,40 +151,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
     <>
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {epreuves.map((epreuve) => (
-            <Card key={epreuve.id} className="group flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-xl">
-            <CardHeader>
-                <CardTitle className="font-headline text-lg leading-snug transition-colors group-hover:text-primary">{epreuve.titre}</CardTitle>
-            </CardHeader>
-            <CardContent className="flex-grow space-y-4">
-                {(epreuve.categories?.length > 0 || epreuve.tags?.length > 0) && (
-                    <div className="flex flex-wrap gap-2">
-                        {epreuve.categories.map(cat => <Badge key={cat} variant="secondary">{cat}</Badge>)}
-                        {epreuve.tags.map(tag => <Badge key={tag} variant="outline">{tag}</Badge>)}
-                    </div>
-                )}
-            </CardContent>
-            <CardFooter className="border-t pt-4">
-                <div className="flex w-full items-center gap-2">
-                    <Button asChild className="flex-grow">
-                    <a href={epreuve.pdfLink} target="_blank" rel="noopener noreferrer">
-                        <Download className="mr-2 h-4 w-4" />
-                        Télécharger
-                    </a>
-                    </Button>
-                    {user && (
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="flex-shrink-0"
-                            onClick={() => handleFavoriteToggle(epreuve.id)}
-                        >
-                            <Star className={cn("h-5 w-5 transition-colors", favoriteIds.has(epreuve.id) ? "fill-amber-400 text-amber-500" : "text-muted-foreground")} />
-                            <span className="sr-only">Favoris</span>
-                        </Button>
-                    )}
-                </div>
-            </CardFooter>
-            </Card>
+            <EpreuveCard key={epreuve.id} epreuve={epreuve} />
         ))}
         </div>
         {hasMore && !isLoading && (
