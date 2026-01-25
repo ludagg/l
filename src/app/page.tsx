@@ -7,8 +7,6 @@ import {
   CardDescription,
   CardContent,
 } from '@/components/ui/card';
-import { Suspense } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { FileText } from 'lucide-react';
 
 export default function Home() {
@@ -37,25 +35,11 @@ export default function Home() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Suspense fallback={<DataTableSkeleton />}>
-                <EpreuvesTable />
-              </Suspense>
+              <EpreuvesTable />
             </CardContent>
           </Card>
         </div>
       </main>
-    </div>
-  );
-}
-
-function DataTableSkeleton() {
-  return (
-    <div className="space-y-3 rounded-md border p-4">
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-10 w-full" />
     </div>
   );
 }

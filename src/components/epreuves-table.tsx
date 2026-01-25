@@ -1,5 +1,14 @@
-import { db } from '@/lib/firebase-admin';
-import type { Epreuve } from '@/lib/types';
+'use client';
+
+import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
+import {
+  collection,
+  query,
+  orderBy,
+  limit,
+  Timestamp,
+} from 'firebase/firestore';
+import type { Epreuve as EpreuveType } from '@/lib/types';
 import {
   Table,
   TableBody,
@@ -11,51 +20,64 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { ExternalLink, Terminal } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 
-async function getEpreuves(): Promise<Epreuve[] | { error: string }> {
-  try {
-    const epreuvesRef = db.collection('epreuves');
-    const snapshot = await epreuvesRef
-      .orderBy('scrapedAt', 'desc')
-      .limit(50)
-      .get();
+// The data from firestore will have a Timestamp for scrapedAt
+type EpreuveFromFirestore = Omit<EpreuveType, 'scrapedAt'> & {
+  scrapedAt: Timestamp;
+};
 
-    if (snapshot.empty) {
-      return [];
-    }
-
-    return snapshot.docs.map(
-      (doc) =>
-        ({
-          id: doc.id,
-          ...doc.data(),
-          scrapedAt: doc.data().scrapedAt.toDate(),
-        } as Epreuve)
-    );
-  } catch (error: any) {
-    console.error('Error fetching from Firestore:', error);
-    let message = 'Failed to fetch data from Firestore.';
-    if (error.code === 'permission-denied' || error.message.includes('Google Cloud project')) {
-        message = 'Firestore is not configured correctly. Please check your environment variables.'
-    }
-    return { error: message };
-  }
+function DataTableSkeleton() {
+  return (
+    <div className="space-y-3 rounded-md border p-4">
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+    </div>
+  );
 }
 
-export default async function EpreuvesTable() {
-  const data = await getEpreuves();
+export default function EpreuvesTable() {
+  const firestore = useFirestore();
 
-  if (typeof data === 'object' && 'error' in data) {
+  const epreuvesQuery = useMemoFirebase(() => {
+    return query(
+      collection(firestore, 'epreuves'),
+      orderBy('scrapedAt', 'desc'),
+      limit(50)
+    );
+  }, [firestore]);
+
+  const {
+    data: epreuvesFromFirestore,
+    isLoading,
+    error,
+  } = useCollection<EpreuveFromFirestore>(epreuvesQuery);
+
+  const data: EpreuveType[] | null | undefined = epreuvesFromFirestore?.map(
+    (epreuve) => ({
+      ...epreuve,
+      scrapedAt: epreuve.scrapedAt.toDate(),
+    })
+  );
+
+  if (isLoading) {
+    return <DataTableSkeleton />;
+  }
+
+  if (error) {
     return (
       <Alert variant="destructive">
         <Terminal className="h-4 w-4" />
         <AlertTitle>Error</AlertTitle>
-        <AlertDescription>{data.error}</AlertDescription>
+        <AlertDescription>{error.message}</AlertDescription>
       </Alert>
     );
   }
 
-  if (data.length === 0) {
+  if (!data || data.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center rounded-md border border-dashed p-12 text-center">
         <h3 className="text-lg font-medium">No Data Yet</h3>
