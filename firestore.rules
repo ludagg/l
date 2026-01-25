@@ -46,6 +46,17 @@ service cloud.firestore {
     }
 
     /**
+     * @description Allows public read access for tags and authenticated write for management.
+     * @path /tags/{tagId}
+     * @allow Public read access for tag searching.
+     * @allow Authenticated users (admin script) to write tags.
+     */
+    match /tags/{tagId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    /**
      * @description Manages user profile data and their favorites.
      * @path /users/{userId}
      * @allow A user can create their own profile: (create) /users/their_own_uid

@@ -110,6 +110,26 @@
       "required": [
         "savedAt"
       ]
+    },
+    "Tag": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Tag",
+      "type": "object",
+      "description": "Represents a single tag extracted from epreuves.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The name of the tag."
+        },
+        "epreuveCount": {
+          "type": "number",
+          "description": "The number of epreuves associated with this tag."
+        }
+      },
+      "required": [
+        "name",
+        "epreuveCount"
+      ]
     }
   },
   "auth": {
@@ -185,6 +205,22 @@
             {
               "name": "epreuveId",
               "description": "The ID of the favorited epreuve."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/tags/{tagId}",
+        "definition": {
+          "entityName": "Tag",
+          "schema": {
+            "$ref": "#/backend/entities/Tag"
+          },
+          "description": "Collection to store all unique tags from the epreuves. The document ID is the lowercase tag name.",
+          "params": [
+            {
+              "name": "tagId",
+              "description": "The lowercase name of the tag."
             }
           ]
         }
