@@ -15,22 +15,33 @@ async function scrapePage(url: string) {
     const document = dom.window.document;
     const epreuves: any[] = [];
 
-    document.querySelectorAll('article.post').forEach((article) => {
-      const titleElement = article.querySelector('h2.entry-title a');
+    // Using the structure provided by the user: div.post
+    document.querySelectorAll('div.post').forEach((article) => {
+      const titleElement = article.querySelector('h2.post-title a');
       const titre = titleElement?.textContent?.trim() || 'Titre non trouvé';
 
-      const dateElement = article.querySelector('span.entry-date');
-      const date = dateElement?.textContent?.trim() || 'Date non trouvée';
+      // Date is split into month and day
+      const month = article.querySelector('.post-date .month')?.textContent?.trim() || '';
+      const day = article.querySelector('.post-date .day')?.textContent?.trim() || '';
+      const date = `${month} ${day}`.trim() || 'Date non trouvée';
       
-      const pdfElement = article.querySelector('div.entry-content a.wp-block-button__link');
+      // PDF link is inside a figure
+      const pdfElement = article.querySelector('.entry-content figure.wp-block-image a');
       const pdfLink = pdfElement?.getAttribute('href') || '#';
 
       const categories: string[] = [];
-      article.querySelectorAll('a[rel="category tag"]').forEach(cat => {
+      // Category is in post-meta
+      article.querySelectorAll('.entry-meta .terms a.term-category').forEach(cat => {
         categories.push(cat.textContent?.trim() || '');
       });
+
+      const tags: string[] = [];
+      // Tags are in the entry-footer
+       article.querySelectorAll('.entry-footer .terms a.term-tagpost_tag').forEach(tag => {
+        tags.push(tag.textContent?.trim() || '');
+      });
       
-      const scrapedItem = { titre, date, categories, pdfLink };
+      const scrapedItem = { titre, date, categories, tags, pdfLink };
       console.log(`[Scraper] Found item: ${titre}`);
       epreuves.push(scrapedItem);
     });
