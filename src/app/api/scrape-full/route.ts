@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import axios from 'axios';
-import * as cheerio from 'cheerio';
+import { JSDOM } from 'jsdom';
 import crypto from 'crypto';
 import { db } from '@/lib/firebase-admin';
 import type { Epreuve, ScrapingProgress } from '@/lib/types';
@@ -55,8 +55,9 @@ async function getTotalPages(controller: ReadableStreamDefaultController<any>) {
   try {
     sendProgress(controller, { type: 'info', message: 'Determining total pages...' });
     const { data } = await axios.get(TARGET_URL, { headers: { 'User-Agent': USER_AGENT } });
-    const $ = cheerio.load(data);
-    const lastPageLink = $('.pagination a.last').attr('href');
+    const dom = new JSDOM(data);
+    const document = dom.window.document;
+    const lastPageLink = document.querySelector('.pagination a.last')?.getAttribute('href');
     if (lastPageLink) {
       const match = lastPageLink.match(/page\/(\d+)\//);
       if (match && match[1]) {
@@ -81,20 +82,21 @@ async function fetchAndParsePage(
   const url = page > 1 ? `${TARGET_URL}index.php/page/${page}/` : TARGET_URL;
   try {
     const { data } = await axios.get(url, { headers: { 'User-Agent': USER_AGENT } });
-    const $ = cheerio.load(data);
+    const dom = new JSDOM(data);
+    const document = dom.window.document;
     const epreuves: Epreuve[] = [];
 
-    $('.post').each((_index, element) => {
-      const title = $(element).find('.post-title a').text().trim();
+    document.querySelectorAll('.post').forEach((element) => {
+      const title = element.querySelector('.post-title a')?.textContent?.trim();
       if (!title) return;
 
-      const dateMonth = $(element).find('.post-date .month').text().trim();
-      const dateDay = $(element).find('.post-date .day').text().trim();
+      const dateMonth = element.querySelector('.post-date .month')?.textContent?.trim() || '';
+      const dateDay = element.querySelector('.post-date .day')?.textContent?.trim() || '';
       const date = `${dateMonth} ${dateDay}`;
       
-      const categories = $(element).find('.entry-meta .terms a').map((_, el) => $(el).text().trim()).get();
-      const tags = $(element).find('.entry-footer .terms a').map((_, el) => $(el).text().trim()).get();
-      const pdfLink = $(element).find('.entry-content figure a').attr('href') || '';
+      const categories = Array.from(element.querySelectorAll('.entry-meta .terms a')).map(el => el.textContent?.trim() || '').filter(Boolean);
+      const tags = Array.from(element.querySelectorAll('.entry-footer .terms a')).map(el => el.textContent?.trim() || '').filter(Boolean);
+      const pdfLink = element.querySelector('.entry-content figure a')?.getAttribute('href') || '';
 
       const id = crypto.createHash('md5').update(title + date).digest('hex');
       epreuves.push({ id, titre: title, date, categories, tags, pdfLink, scrapedAt: new Date() });

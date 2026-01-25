@@ -37,7 +37,6 @@
     "@radix-ui/react-toast": "^1.2.6",
     "@radix-ui/react-tooltip": "^1.1.8",
     "axios": "^1.7.2",
-    "cheerio": "^1.0.0-rc.12",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^3.6.0",
@@ -46,6 +45,7 @@
     "firebase": "^11.9.1",
     "firebase-admin": "^12.1.1",
     "genkit": "^1.20.0",
+    "jsdom": "^24.1.0",
     "lucide-react": "^0.475.0",
     "next": "15.5.9",
     "patch-package": "^8.0.0",
@@ -59,7 +59,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
-    "@types/cheerio": "^0.22.35",
+    "@types/jsdom": "^21.1.7",
     "@types/node": "^20",
     "@types/react": "^19.2.1",
     "@types/react-dom": "^19.2.1",
