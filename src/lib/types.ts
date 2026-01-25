@@ -6,6 +6,7 @@ export type Epreuve = {
   tags: string[];
   pdfLink: string;
   scrapedAt: string; // Storing as ISO string
+  titreKeywords: string[];
 };
 
 export type ScrapingProgress = {

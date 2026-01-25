@@ -41,6 +41,13 @@
           "type": "string",
           "description": "The date and time when the exam data was scraped.",
           "format": "date-time"
+        },
+        "titreKeywords": {
+          "type": "array",
+          "description": "An array of lowercase keywords from the title for searching.",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -50,7 +57,8 @@
         "categories",
         "tags",
         "pdfLink",
-        "scrapedAt"
+        "scrapedAt",
+        "titreKeywords"
       ]
     },
     "ScrapedPage": {

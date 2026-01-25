@@ -14,6 +14,14 @@ import EpreuveCard from './epreuve-card';
 
 const PAGE_SIZE = 20;
 
+function getSearchKeywords(searchQuery: string): string[] {
+    return searchQuery
+        .toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .split(/\s+/)
+        .filter(word => word.length > 2);
+}
+
 export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuery?: string, selectedTags?: string[] }) {
   const firestore = useFirestore();
 
@@ -30,63 +38,45 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
     if (!firestore) return;
 
     const isLoadMore = !!currentLastDoc;
-    const search = searchQuery?.trim().toLowerCase() || '';
-
-    // If it's a text search, we don't support "load more"
-    if (search && isLoadMore) return;
-
     isLoadMore ? setIsLoadingMore(true) : setIsLoading(true);
     if (!isLoadMore) {
-        setEpreuves([]);
+        setEpreuves([]); // Reset on new search/filter
     }
     setError(null);
 
     try {
         const epreuvesCollection = collection(firestore, 'epreuves');
+        const constraints: any[] = [];
         
+        const search = searchQuery?.trim() || '';
+        const tags = selectedTags || [];
+
         if (search) {
-            // --- Full Client-Side Search ---
-            // WARNING: This fetches ALL documents from the collection.
-            // This can be slow and expensive on large datasets.
-            setHasMore(false); // No pagination for text search
-            const q = query(epreuvesCollection, orderBy('titre'));
-            const querySnapshot = await getDocs(q);
-            const allFetchedEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
-
-            const searchWords = search.split(' ').filter(w => w);
-            const filteredEpreuves = allFetchedEpreuves.filter(epreuve => {
-                const title = epreuve.titre.toLowerCase();
-                // Check if all search words are included in the title
-                return searchWords.every(word => title.includes(word));
-            });
-            setEpreuves(filteredEpreuves);
-            
-        } else {
-            // --- Existing Pagination Logic for Tags and Default View ---
-            const tags = selectedTags || [];
-            const constraints: any[] = [];
-            
-            if (tags.length > 0) {
-                constraints.push(where('tags', 'array-contains-any', tags));
+            const searchKeywords = getSearchKeywords(search);
+            if (searchKeywords.length > 0) {
+                constraints.push(where('titreKeywords', 'array-contains-all', searchKeywords));
             }
-            constraints.push(orderBy('titre'));
-
-            if (isLoadMore && currentLastDoc) {
-                constraints.push(startAfter(currentLastDoc));
-            }
-            constraints.push(limit(PAGE_SIZE));
-
-            const q = query(epreuvesCollection, ...constraints);
-            
-            const querySnapshot = await getDocs(q);
-            const newEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
-            
-            const newLastDoc = querySnapshot.docs[querySnapshot.docs.length - 1];
-            setLastDoc(newLastDoc || null);
-            setHasMore(querySnapshot.docs.length === PAGE_SIZE);
-
-            setEpreuves(prev => isLoadMore ? [...prev, ...newEpreuves] : newEpreuves);
+        } else if (tags.length > 0) {
+            constraints.push(where('tags', 'array-contains-any', tags));
         }
+
+        constraints.push(orderBy('titre'));
+        if (isLoadMore && currentLastDoc) {
+            constraints.push(startAfter(currentLastDoc));
+        }
+        constraints.push(limit(PAGE_SIZE));
+
+        const q = query(epreuvesCollection, ...constraints);
+        
+        const querySnapshot = await getDocs(q);
+        const newEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
+        
+        const newLastDoc = querySnapshot.docs[querySnapshot.docs.length - 1];
+        setLastDoc(newLastDoc || null);
+        setHasMore(querySnapshot.docs.length === PAGE_SIZE);
+
+        setEpreuves(prev => isLoadMore ? [...prev, ...newEpreuves] : newEpreuves);
+
     } catch (err: any) {
         console.error("Erreur de chargement des épreuves:", err);
         setError(err);
@@ -104,8 +94,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
   }, [fetchAndSetEpreuves]);
 
   const handleLoadMore = () => {
-    // Only load more if not in text search mode and there are more docs
-    if (!searchQuery && hasMore && lastDoc) {
+    if (hasMore && lastDoc) {
         fetchAndSetEpreuves(lastDoc);
     }
   };
@@ -126,7 +115,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
         <AlertCircle className="h-4 w-4" />
         <AlertTitle>Erreur de chargement</AlertTitle>
         <AlertDescription>
-          Impossible de charger la liste des épreuves. Cela peut être dû à un index manquant dans Firestore. Veuillez réessayer plus tard.
+          Impossible de charger la liste des épreuves. Cela peut être dû à un index manquant dans Firestore. Veuillez réessayer plus tard ou contacter le support.
         </AlertDescription>
       </Alert>
     );
@@ -167,7 +156,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
             <EpreuveCard key={epreuve.id} epreuve={epreuve} />
         ))}
         </div>
-        {hasMore && !isLoading && !searchQuery && (
+        {hasMore && !isLoading && (
             <div className="mt-12 flex justify-center">
               <Button onClick={handleLoadMore} disabled={isLoadingMore}>
                 {isLoadingMore ? (

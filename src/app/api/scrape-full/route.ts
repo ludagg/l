@@ -8,6 +8,23 @@ const BASE_URL = 'https://sujetexa.com/index.php/';
 
 export const dynamic = 'force-dynamic';
 
+const frenchStopWords = new Set(['de', 'la', 'le', 'et', 'à', 'des', 'les', 'en', 'du', 'un', 'une', 'pour', 'avec', 'au', 'aux', 'ce', 'cet', 'cette', 'ces', 'd', 'l', 's', 'n', 'm', 't', 'qu']);
+
+function generateKeywords(title: string): string[] {
+    const normalized = title
+        .toLowerCase()
+        // Remove accents
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        // Remove punctuation
+        .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g,"");
+
+    const words = normalized.split(/\s+/);
+    const keywords = words
+        .filter(word => word.length > 2 && !frenchStopWords.has(word))
+        .filter((value, index, self) => self.indexOf(value) === index); // Unique keywords
+    return keywords;
+}
+
 // This API route now ONLY scrapes data and returns it. It does NOT interact with Firestore.
 async function scrapePage(url: string) {
   try {
@@ -16,7 +33,7 @@ async function scrapePage(url: string) {
     const dom = new JSDOM(response.data);
     const document = dom.window.document;
     
-    // The return type includes the ID, which will be generated here.
+    // The return type includes the ID and keywords, which will be generated here.
     const epreuves: Omit<Epreuve, 'scrapedAt'>[] = [];
 
     document.querySelectorAll('div.post').forEach((article) => {
@@ -43,8 +60,9 @@ async function scrapePage(url: string) {
       if (titre !== 'Titre non trouvé' && pdfLink !== '#') {
         // Create a unique ID for the document on the server.
         const id = crypto.createHash('md5').update(titre + date).digest('hex');
+        const titreKeywords = generateKeywords(titre);
         
-        const scrapedItem = { id, titre, date, categories, tags, pdfLink };
+        const scrapedItem = { id, titre, date, categories, tags, pdfLink, titreKeywords };
         console.log(`[Scraper API] Found item: ${titre}`);
         epreuves.push(scrapedItem);
       }
