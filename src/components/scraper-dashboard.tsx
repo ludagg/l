@@ -12,20 +12,17 @@ import {
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
-import { Rocket, AlertCircle, CheckCircle, Code } from 'lucide-react';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { Rocket, AlertCircle, CheckCircle, Database } from 'lucide-react';
 
 export default function ScraperDashboard() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [scrapedData, setScrapedData] = useState<any[] | null>(null);
 
-  const handleScrape = async () => {
+  const handleScrapeAndSave = async () => {
     setIsLoading(true);
     setError(null);
     setSuccessMessage(null);
-    setScrapedData(null);
 
     try {
       const response = await fetch('/api/scrape-full', {
@@ -38,8 +35,7 @@ export default function ScraperDashboard() {
         throw new Error(result.message || 'Une erreur inconnue est survenue.');
       }
       
-      setSuccessMessage(`Scraping réussi. ${result.length} éléments trouvés.`);
-      setScrapedData(result);
+      setSuccessMessage(result.message || 'Opération terminée avec succès.');
 
     } catch (err: any) {
       setError(err.message);
@@ -51,11 +47,17 @@ export default function ScraperDashboard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Tableau de bord du Scraper</CardTitle>
-        <CardDescription>
-          Lancez le processus pour collecter les épreuves. Pour ce premier test,
-          les données seront affichées ici sans être sauvegardées.
-        </CardDescription>
+        <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1.5">
+                <CardTitle>Tableau de bord du Scraper</CardTitle>
+                <CardDescription>
+                  Lancez le processus pour collecter les épreuves depuis sujetexa.com et les enregistrer dans la base de données.
+                </CardDescription>
+            </div>
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
+                <Database className="h-6 w-6 text-primary" />
+            </div>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading && (
@@ -64,9 +66,9 @@ export default function ScraperDashboard() {
                     <Rocket className="h-6 w-6 animate-pulse text-primary" />
                 </div>
                 <div className="flex-1 space-y-2">
-                    <p className="text-sm font-medium">Scraping en cours...</p>
+                    <p className="text-sm font-medium">Opération en cours...</p>
                     <Progress value={undefined} className="h-2 animate-pulse" />
-                    <p className="text-xs text-muted-foreground">Cela peut prendre quelques secondes.</p>
+                    <p className="text-xs text-muted-foreground">Scraping et enregistrement. Cela peut prendre un moment.</p>
                 </div>
             </div>
         )}
@@ -85,25 +87,11 @@ export default function ScraperDashboard() {
           </Alert>
         )}
         
-        {scrapedData && (
-          <div className="space-y-2 pt-4">
-            <h3 className="flex items-center gap-2 font-semibold">
-              <Code className="h-5 w-5" />
-              Données brutes scrapées (JSON)
-            </h3>
-            <ScrollArea className="h-72 w-full rounded-md border bg-muted p-4">
-              <pre>
-                <code>{JSON.stringify(scrapedData, null, 2)}</code>
-              </pre>
-            </ScrollArea>
-          </div>
-        )}
-
       </CardContent>
       <CardFooter>
-        <Button onClick={handleScrape} disabled={isLoading}>
+        <Button onClick={handleScrapeAndSave} disabled={isLoading}>
           <Rocket className="mr-2 h-4 w-4" />
-          {isLoading ? 'Scraping en cours...' : 'Lancer le scraping'}
+          {isLoading ? 'Opération en cours...' : 'Lancer le Scraping et Enregistrer'}
         </Button>
       </CardFooter>
     </Card>

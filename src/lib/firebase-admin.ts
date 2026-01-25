@@ -1,11 +1,10 @@
 import * as admin from 'firebase-admin';
-import { getApps, initializeApp, getApp, App } from 'firebase-admin/app';
 
-let app: App;
-if (getApps().length === 0) {
-  app = initializeApp();
-} else {
-  app = getApp();
+// Vérifie si l'application est déjà initialisée pour éviter les erreurs.
+if (!admin.apps.length) {
+  // Initialise le SDK Admin. Dans un environnement Google Cloud,
+  // il utilise automatiquement les identifiants du compte de service de l'environnement.
+  admin.initializeApp();
 }
 
 const db = admin.firestore();
