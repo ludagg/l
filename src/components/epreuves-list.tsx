@@ -89,7 +89,7 @@ export default function EpreuvesList() {
   return (
     <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
       {epreuves.map((epreuve) => (
-        <Card key={epreuve.id} className="flex flex-col transition-all hover:shadow-md">
+        <Card key={epreuve.id} className="flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-lg">
           <CardHeader>
             <CardTitle className="text-lg leading-snug">{epreuve.titre}</CardTitle>
           </CardHeader>
