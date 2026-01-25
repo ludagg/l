@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import crypto from 'crypto';
 import type { Epreuve } from '@/lib/types';
 
-const URL_TO_SCRAPE = 'https://sujetexa.com/';
+const BASE_URL = 'https://sujetexa.com/index.php/';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,15 +52,28 @@ async function scrapePage(url: string) {
     return epreuves;
   } catch (error) {
     console.error(`[Scraper API] Error scraping ${url}:`, error);
-    return [];
+    // If axios returns a 404, we can assume the page doesn't exist.
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      console.log(`[Scraper API] Page not found at ${url}`);
+      return []; // Return empty array, not an error
+    }
+    // For other errors, re-throw to be caught by the handler in POST.
+    throw error;
   }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
-    console.log('[API] Starting scrape process...');
+    const body = await req.json();
+    const page = body.page || 1;
+
+    // sujetexa.com seems to redirect /index.php/ to the root /
+    // So for page 1, we use the root. For other pages, we use the path.
+    const urlToScrape = page === 1 ? 'https://sujetexa.com/' : `${BASE_URL}page/${page}/`;
     
-    const allEpreuves = await scrapePage(URL_TO_SCRAPE);
+    console.log(`[API] Starting scrape process for page: ${page} at ${urlToScrape}`);
+    
+    const allEpreuves = await scrapePage(urlToScrape);
     
     console.log(`[API] Scraping finished. Found ${allEpreuves.length} items. Returning to client.`);
 
@@ -69,6 +82,12 @@ export async function POST() {
 
   } catch (error: any) {
     console.error('[API] An error occurred during the scrape process:', error);
+    if (error instanceof SyntaxError) {
+        return NextResponse.json(
+            { message: 'Requête invalide. Le corps doit être au format JSON.'},
+            { status: 400 }
+        );
+    }
     return NextResponse.json(
       { message: 'Une erreur est survenue sur le serveur lors du scraping.', error: error.message },
       { status: 500 }
