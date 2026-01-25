@@ -15,7 +15,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Rocket, AlertCircle, CheckCircle, Database, User as UserIcon } from 'lucide-react';
 import { useUser, useAuth, useFirestore } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { doc, setDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, setDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
 import type { Epreuve } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -56,68 +56,89 @@ export default function ScraperDashboard() {
     setSuccessMessage(null);
     setProgress({ currentPage: 0, totalPages: numPages, savedThisSession: 0, skippedCount: 0 });
     
-    let totalSavedCount = 0;
-    let skippedCount = 0;
-
     try {
-      // 1. Fetch the list of already scraped pages
+      // 1. Fetch the list of already scraped pages to avoid re-scraping
       const scrapedPagesRef = collection(firestore, 'scrapedPages');
       const querySnapshot = await getDocs(scrapedPagesRef);
-      const alreadyScrapedPages = querySnapshot.docs.map(doc => parseInt(doc.id, 10));
+      const alreadyScrapedPages = new Set(querySnapshot.docs.map(doc => parseInt(doc.id, 10)));
+      
+      const pagesToScrape = Array.from({ length: numPages }, (_, i) => startPage + i);
 
-      for (let i = 0; i < numPages; i++) {
-        const currentPageToScrape = startPage + i;
-        setProgress({ currentPage: i + 1, totalPages: numPages, savedThisSession: totalSavedCount, skippedCount });
-
-        // 2. Check if the page should be skipped
-        if (alreadyScrapedPages.includes(currentPageToScrape)) {
-          skippedCount++;
-          setProgress({ currentPage: i + 1, totalPages: numPages, savedThisSession: totalSavedCount, skippedCount });
-          // Optional: Add a small delay so the user can see the "skipped" message in the UI
-          await new Promise(r => setTimeout(r, 200));
-          continue; // Skip to the next page
-        }
-
-        // Step 3: Call the API to get the scraped data.
-        const response = await fetch('/api/scrape-full', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ page: currentPageToScrape }),
+      // 2. Define a progress handler to update the UI safely from parallel tasks
+      const onProgress = (result: { status: 'success' | 'skipped' | 'error', count: number }) => {
+        setProgress(current => {
+          if (!current) return null;
+          return {
+            ...current,
+            currentPage: current.currentPage + 1,
+            savedThisSession: result.status === 'success' ? current.savedThisSession + result.count : current.savedThisSession,
+            skippedCount: result.status === 'skipped' ? current.skippedCount + 1 : current.skippedCount,
+          };
         });
+      };
 
-        const result = await response.json();
-
-        if (!response.ok) {
-          throw new Error(result.message || `Une erreur est survenue lors du scraping de la page ${currentPageToScrape}.`);
+      // 3. Create an array of promises, one for each page to be scraped.
+      const scrapingPromises = pagesToScrape.map(page => (async () => {
+        if (alreadyScrapedPages.has(page)) {
+          const result = { status: 'skipped' as const, count: 0 };
+          onProgress(result);
+          return result;
         }
 
-        if (!result || result.length === 0) {
-          console.log(`Aucune épreuve trouvée sur la page ${currentPageToScrape}.`);
-          // Even if no items found, we mark it as scraped to avoid re-checking an empty page
-        } else {
-            // Step 4: Write the data to Firestore from the client.
-            let savedOnThisPage = 0;
-            for (const item of result) {
+        try {
+          const response = await fetch('/api/scrape-full', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ page }),
+          });
+
+          const scrapedData = await response.json();
+          if (!response.ok) {
+            throw new Error(scrapedData.message || `Une erreur est survenue lors du scraping de la page ${page}.`);
+          }
+
+          // Use a batch write for atomicity and performance
+          const batch = writeBatch(firestore);
+          let savedCount = 0;
+
+          if (scrapedData && scrapedData.length > 0) {
+            scrapedData.forEach((item: any) => {
               const docRef = doc(firestore, 'epreuves', item.id);
-              const epreuveData: Epreuve = {
-                  ...item,
-                  scrapedAt: new Date().toISOString(),
-              };
+              const epreuveData: Epreuve = { ...item, scrapedAt: new Date().toISOString() };
+              batch.set(docRef, epreuveData, { merge: true });
+            });
+            savedCount = scrapedData.length;
+          }
 
-              await setDoc(docRef, epreuveData, { merge: true });
-              savedOnThisPage++;
-            }
-            totalSavedCount += savedOnThisPage;
+          // Mark this page as scraped
+          const pageDocRef = doc(firestore, 'scrapedPages', String(page));
+          batch.set(pageDocRef, { scrapedAt: new Date().toISOString() });
+          
+          await batch.commit();
+          
+          const result = { status: 'success' as const, count: savedCount };
+          onProgress(result);
+          return result;
+        } catch (error) {
+          console.error(`Échec du scraping de la page ${page}:`, error);
+          const result = { status: 'error' as const, count: 0 };
+          onProgress(result);
+          return result;
         }
+      })());
 
-        // 5. Mark the page as scraped in Firestore
-        const pageDocRef = doc(firestore, 'scrapedPages', String(currentPageToScrape));
-        await setDoc(pageDocRef, { scrapedAt: new Date().toISOString() });
+      // 4. Wait for all scraping tasks to complete
+      const results = await Promise.all(scrapingPromises);
+      
+      const totalSaved = results.filter(r => r.status === 'success').reduce((sum, r) => sum + r.count, 0);
+      const totalSkipped = results.filter(r => r.status === 'skipped').length;
+      const totalErrors = results.filter(r => r.status === 'error').length;
+      
+      let message = `Opération terminée. ${totalSaved} épreuve(s) enregistrée(s). ${totalSkipped} page(s) ont été sautées.`;
+      if (totalErrors > 0) {
+        message += ` ${totalErrors} page(s) en erreur (voir la console pour les détails).`;
       }
-
-      setSuccessMessage(`Opération terminée. ${totalSavedCount} épreuve(s) enregistrée(s). ${skippedCount} page(s) ont été sautées.`);
+      setSuccessMessage(message);
 
     } catch (err: any) {
        setError(err.message || 'Une erreur inattendue est survenue.');
@@ -126,7 +147,6 @@ export default function ScraperDashboard() {
       }
     } finally {
       setIsLoading(false);
-      setProgress(null);
     }
   };
 
@@ -193,7 +213,7 @@ export default function ScraperDashboard() {
                     <Rocket className="h-6 w-6 animate-pulse text-primary" />
                 </div>
                 <div className="flex-1 space-y-2">
-                    <p className="text-sm font-medium">Opération en cours... (Page {progress.currentPage} sur {progress.totalPages})</p>
+                    <p className="text-sm font-medium">Traitement en cours... ({progress.currentPage} / {progress.totalPages} pages traitées)</p>
                     <Progress value={(progress.currentPage / progress.totalPages) * 100} className="h-2" />
                     <p className="text-xs text-muted-foreground">{progress.savedThisSession} épreuves enregistrées, {progress.skippedCount} pages sautées.</p>
                 </div>
