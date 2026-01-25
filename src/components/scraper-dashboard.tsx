@@ -24,7 +24,10 @@ export default function ScraperDashboard() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [pageToScrape, setPageToScrape] = useState<number>(1);
+  const [startPage, setStartPage] = useState<number>(1);
+  const [numPages, setNumPages] = useState<number>(1);
+  const [progress, setProgress] = useState<{ currentPage: number, totalPages: number, savedThisSession: number } | null>(null);
+
 
   const { user, isUserLoading } = useUser();
   const auth = useAuth();
@@ -51,54 +54,60 @@ export default function ScraperDashboard() {
     setIsLoading(true);
     setError(null);
     setSuccessMessage(null);
+    setProgress({ currentPage: 0, totalPages: numPages, savedThisSession: 0 });
+    
+    let totalSavedCount = 0;
 
     try {
-      // Step 1: Call the API to get the scraped data.
-      const response = await fetch('/api/scrape-full', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ page: pageToScrape }),
-      });
+      for (let i = 0; i < numPages; i++) {
+        const currentPageToScrape = startPage + i;
+        setProgress({ currentPage: i + 1, totalPages: numPages, savedThisSession: totalSavedCount });
 
-      const result = await response.json();
+        // Step 1: Call the API to get the scraped data.
+        const response = await fetch('/api/scrape-full', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ page: currentPageToScrape }),
+        });
 
-      if (!response.ok) {
-        throw new Error(result.message || 'Une erreur est survenue lors du scraping.');
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result.message || `Une erreur est survenue lors du scraping de la page ${currentPageToScrape}.`);
+        }
+
+        if (!result || result.length === 0) {
+          console.log(`Aucune épreuve trouvée sur la page ${currentPageToScrape}.`);
+          continue; // Nothing to save, move to the next page
+        }
+        
+        // Step 2: Write the data to Firestore from the client.
+        let savedOnThisPage = 0;
+        for (const item of result) {
+          const docRef = doc(firestore, 'epreuves', item.id);
+          const epreuveData: Epreuve = {
+              ...item,
+              scrapedAt: new Date().toISOString(),
+          };
+
+          await setDoc(docRef, epreuveData, { merge: true });
+          savedOnThisPage++;
+        }
+        totalSavedCount += savedOnThisPage;
       }
 
-      if (result.length === 0) {
-        setSuccessMessage(`Opération terminée. Aucune épreuve trouvée sur la page ${pageToScrape}.`);
-        setIsLoading(false);
-        return;
-      }
-      
-      // Step 2: Write the data to Firestore from the client.
-      let savedCount = 0;
-      for (const item of result) {
-        const docRef = doc(firestore, 'epreuves', item.id);
-        const epreuveData: Epreuve = {
-            ...item,
-            scrapedAt: new Date().toISOString(),
-        };
-
-        // We await the setDoc here to provide an accurate count at the end.
-        await setDoc(docRef, epreuveData, { merge: true });
-        savedCount++;
-      }
-
-      setSuccessMessage(`Opération terminée. ${savedCount} épreuves ont été enregistrées depuis la page ${pageToScrape}.`);
+      setSuccessMessage(`Opération terminée. ${totalSavedCount} épreuve(s) ont été enregistrée(s) sur ${numPages} page(s) scannées.`);
 
     } catch (err: any) {
        setError(err.message || 'Une erreur inattendue est survenue.');
-      // If the error is a permission error, it will be caught globally by FirebaseErrorListener
-      // but we still want to show a message here.
       if (err.name === 'FirebaseError') {
           setError('Erreur de permission. Vérifiez les règles de sécurité Firestore.');
       }
     } finally {
       setIsLoading(false);
+      setProgress(null);
     }
   };
 
@@ -127,31 +136,47 @@ export default function ScraperDashboard() {
             </div>
         )}
 
-        <div className="space-y-2">
-          <Label htmlFor="page-number">Page à Scrapper</Label>
-          <Input
-            id="page-number"
-            type="number"
-            min="1"
-            value={pageToScrape}
-            onChange={(e) => setPageToScrape(Math.max(1, Number(e.target.value)))}
-            className="max-w-xs"
-            disabled={isLoading}
-          />
-          <p className="text-xs text-muted-foreground">
-              Indiquez le numéro de la page que vous souhaitez scraper.
-          </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="start-page">Page de départ</Label>
+              <Input
+                id="start-page"
+                type="number"
+                min="1"
+                value={startPage}
+                onChange={(e) => setStartPage(Math.max(1, Number(e.target.value)))}
+                disabled={isLoading}
+              />
+              <p className="text-xs text-muted-foreground">
+                  Le numéro de la page par laquelle commencer.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="num-pages">Nombre de pages à scraper</Label>
+              <Input
+                id="num-pages"
+                type="number"
+                min="1"
+                value={numPages}
+                onChange={(e) => setNumPages(Math.max(1, Number(e.target.value)))}
+                disabled={isLoading}
+              />
+              <p className="text-xs text-muted-foreground">
+                  Le nombre total de pages à traiter.
+              </p>
+            </div>
         </div>
 
-        {isLoading && (
+
+        {isLoading && progress && (
             <div className="flex items-center space-x-4">
                 <div className="flex-shrink-0">
                     <Rocket className="h-6 w-6 animate-pulse text-primary" />
                 </div>
                 <div className="flex-1 space-y-2">
-                    <p className="text-sm font-medium">Opération en cours...</p>
-                    <Progress value={undefined} className="h-2 animate-pulse" />
-                    <p className="text-xs text-muted-foreground">Scraping et enregistrement de la page {pageToScrape}...</p>
+                    <p className="text-sm font-medium">Opération en cours... (Page {progress.currentPage} sur {progress.totalPages})</p>
+                    <Progress value={(progress.currentPage / progress.totalPages) * 100} className="h-2" />
+                    <p className="text-xs text-muted-foreground">{progress.savedThisSession} épreuves enregistrées jusqu'à présent...</p>
                 </div>
             </div>
         )}
@@ -174,7 +199,7 @@ export default function ScraperDashboard() {
       <CardFooter>
         <Button onClick={handleScrapeAndSave} disabled={isLoading || !user}>
           <Rocket className="mr-2 h-4 w-4" />
-          {isLoading ? 'Opération en cours...' : `Lancer le Scraping (Page ${pageToScrape})`}
+          {isLoading ? 'Opération en cours...' : `Lancer le Scraping`}
         </Button>
       </CardFooter>
     </Card>
