@@ -1,0 +1,41 @@
+/**
+ * Core Philosophy: This ruleset provides a secure, read-only public interface for the `epreuves` collection. The core security principle is to allow any client (authenticated or anonymous) to read exam data, which is necessary for the application's user interface to function, while completely prohibiting any client-side writes (create, update, delete).
+ *
+ * Data Structure: The data is organized in a single, flat top-level collection named `epreuves`. Each document within this collection represents a unique exam (`Epreuve`). There are no user-specific subcollections, reflecting the public, non-collaborative nature of the data.
+ *
+ * Key Security Decisions:
+ * - Public Read Access: To support the application's primary function of displaying exam information, both document reads (`get`) and collection queries (`list`) are publicly accessible to everyone, including unauthenticated users. This directly addresses the application error where the frontend fails to fetch data.
+ * - Write Lockdown: All write operations are explicitly disabled (`if false;`). The reasoning provided indicates that this data is populated via an automated scraping process. The most secure way to handle this is to assume data ingestion occurs in a trusted server environment using the Firebase Admin SDK, which bypasses these security rules. This prevents any potential for data tampering or spam from client applications.
+ * - No User-Specific Rules: Since the application does not feature user accounts that own or manage data, there are no rules related to user ownership (`isOwner`) or roles.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions for readability and reusability.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * @description Allows public, read-only access to all scraped exam data. All write operations are denied, as data is expected to be managed by a trusted backend process (e.g., using the Admin SDK).
+     * @path /epreuves/{epreuveId}
+     * @allow A non-authenticated user reading an exam document: (get) /epreuves/some_exam_id
+     * @allow An authenticated user listing all exams: (list) /epreuves
+     * @deny Any user, authenticated or not, trying to create a new exam: (create) /epreuves/new_exam_id
+     * @principle Provides public read access for client applications while enforcing a strict write-lockdown, deferring data management to trusted server environments.
+     */
+    match /epreuves/{epreuveId} {
+      // Allow anyone to read individual exam documents and list the entire collection.
+      // This is required for the application's public-facing features.
+      allow get: if true;
+      allow list: if true;
+
+      // Deny all client-side write operations. Data in this collection should only be
+      // managed by a trusted backend service using the Admin SDK.
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

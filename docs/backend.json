@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "Epreuve": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Epreuve",
+      "type": "object",
+      "description": "Represents an exam or test scraped from sujetexa.com.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Epreuve entity, generated as an MD5 hash of the title and date.",
+          "format": "uuid"
+        },
+        "titre": {
+          "type": "string",
+          "description": "The title of the exam."
+        },
+        "date": {
+          "type": "string",
+          "description": "The date of the exam (month and day)."
+        },
+        "categories": {
+          "type": "array",
+          "description": "Categories associated with the exam.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tags associated with the exam.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pdfLink": {
+          "type": "string",
+          "description": "URL to the PDF document of the exam."
+        },
+        "scrapedAt": {
+          "type": "string",
+          "description": "The date and time when the exam data was scraped.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "titre",
+        "date",
+        "categories",
+        "tags",
+        "pdfLink",
+        "scrapedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/epreuves/{epreuveId}",
+        "definition": {
+          "entityName": "Epreuve",
+          "schema": {
+            "$ref": "#/backend/entities/Epreuve"
+          },
+          "description": "Collection to store exam data scraped from sujetexa.com. The `epreuveId` is generated as an MD5 hash of the title and date to ensure uniqueness.",
+          "params": [
+            {
+              "name": "epreuveId",
+              "description": "Unique identifier for the Epreuve entity, generated as an MD5 hash of the title and date."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "Given the scraping nature of the application and the requirement to store exam data, a flat collection structure is the most suitable approach. The `epreuves` collection will store each exam as a document. Since there are no user-specific data or collaborative features, there is no need for user-related subcollections or membership maps. This structure simplifies the security rules as access control is primarily based on administrative privileges for managing the scraped data.\n\nThe structure achieves Authorization Independence because the scraping process is automated and doesn't rely on user-specific contexts or hierarchical authorization. QAPs are supported because the `epreuves` collection allows for listing all exams without complex filtering based on user roles. Access is managed at the collection level, ensuring consistent security for all documents within it."
+  }
+}
