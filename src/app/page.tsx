@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
 import TagFilter from '@/components/tag-filter';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 
@@ -52,7 +51,37 @@ export default function OnBuchLibrary() {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-zinc-950 pb-20 md:pb-0">
-      <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-sm">
+      {isBannerOpen && (
+        <div className="sticky top-0 z-20 bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md">
+          <div className="container mx-auto flex h-12 items-center justify-between px-4 md:px-8">
+            <div className="flex items-center gap-3">
+              <Users className="h-6 w-6 flex-shrink-0" />
+              <p className="hidden text-sm font-semibold sm:block">
+                Rejoignez la communauté OnBuch sur WhatsApp !
+              </p>
+               <p className="text-sm font-semibold sm:hidden">
+                Rejoignez la communauté !
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button asChild size="sm" variant="outline" className="h-8 border-white/50 bg-transparent text-white hover:bg-white/10 hover:text-white">
+                <Link href="#" target="_blank" rel="noopener noreferrer">
+                  Rejoindre
+                </Link>
+              </Button>
+              <button
+                onClick={() => setIsBannerOpen(false)}
+                className="-mr-2 rounded-full p-1 text-white/80 transition-colors hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <X className="h-5 w-5" />
+                <span className="sr-only">Fermer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <header className={`sticky z-10 border-b bg-background/80 backdrop-blur-sm ${isBannerOpen ? 'top-12' : 'top-0'}`}>
         <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-8">
           <div className="flex items-center gap-3">
             <BookOpen className="h-8 w-8 text-primary" />
@@ -72,35 +101,6 @@ export default function OnBuchLibrary() {
       </header>
 
       <main className="container mx-auto p-4 py-8 md:p-8">
-        {isBannerOpen && (
-          <Alert className="relative mb-8">
-            <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-              <Users className="h-6 w-6 flex-shrink-0 text-primary" />
-              <div className="flex-grow">
-                <AlertTitle className="font-bold">Rejoignez la communauté OnBuch !</AlertTitle>
-                <AlertDescription>
-                  Discutez, partagez et préparez-vous avec d'autres étudiants sur WhatsApp & Telegram.
-                </AlertDescription>
-              </div>
-              <div className="flex w-full flex-shrink-0 gap-2 sm:w-auto">
-                <Button asChild size="sm" variant="outline" className="flex-1">
-                  <Link href="#" target="_blank" rel="noopener noreferrer">WhatsApp</Link>
-                </Button>
-                <Button asChild size="sm" variant="outline" className="flex-1">
-                  <Link href="#" target="_blank" rel="noopener noreferrer">Telegram</Link>
-                </Button>
-              </div>
-            </div>
-            <button
-              onClick={() => setIsBannerOpen(false)}
-              className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground/50 transition-opacity hover:opacity-100"
-            >
-              <X className="h-4 w-4" />
-              <span className="sr-only">Fermer</span>
-            </button>
-          </Alert>
-        )}
-
         <div className="mb-8 space-y-4 text-center">
           <h2 className="font-headline text-4xl font-bold tracking-tighter sm:text-5xl md:text-6xl">
             Votre Bibliothèque de Sujets
