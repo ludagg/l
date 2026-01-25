@@ -20,3 +20,7 @@ export type UserProfile = {
   displayName?: string;
   createdAt: string; // Storing as ISO string
 };
+
+export type Favorite = {
+  savedAt: string; // Storing as ISO string
+};

@@ -46,18 +46,28 @@ service cloud.firestore {
     }
 
     /**
-     * @description Manages user profile data.
+     * @description Manages user profile data and their favorites.
      * @path /users/{userId}
      * @allow A user can create their own profile: (create) /users/their_own_uid
      * @allow A user can read and update their own profile: (read, update) /users/their_own_uid
      * @deny A user cannot access another user's profile: (read, write) /users/another_uid
-     * @principle Enforces user ownership of profile data.
+     * @principle Enforces user ownership of profile data and sub-collections.
      */
     match /users/{userId} {
       // Allow users to create, read, and update their own document.
       allow read, write: if isSignedIn() && request.auth.uid == userId;
       // Disallow deletion for now to prevent accidental data loss.
       allow delete: if false;
+
+      /**
+       * @description Secures the favorites sub-collection.
+       * @path /users/{userId}/favorites/{epreuveId}
+       * @allow A user can manage their own list of favorites.
+       * @deny A user cannot access another user's favorites.
+       */
+      match /favorites/{epreuveId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
     }
   }
 }

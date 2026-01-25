@@ -1,8 +1,8 @@
 'use client';
 
-import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
-import { collection, query, where, documentId, limit } from 'firebase/firestore';
-import type { Epreuve } from '@/lib/types';
+import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
+import { collection, query, where, documentId, limit, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import type { Epreuve, Favorite } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -14,8 +14,11 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, Download, Calendar } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { AlertCircle, Download, Star } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { cn } from '@/lib/utils';
+
 
 // Generates a random 20-character string suitable for Firestore ID comparisons.
 const generateRandomFirestoreId = () => {
@@ -29,21 +32,17 @@ const generateRandomFirestoreId = () => {
 
 export default function EpreuvesList() {
   const firestore = useFirestore();
+  const { user } = useUser();
+  const router = useRouter();
   const [randomId, setRandomId] = useState<string | null>(null);
 
   useEffect(() => {
-    // Generate a random ID on component mount to start the query from a random point.
-    // This avoids re-running the query with a new random ID on every render.
     setRandomId(generateRandomFirestoreId());
   }, []);
   
   const epreuvesQuery = useMemoFirebase(
     () => {
         if (!firestore || !randomId) return null;
-        // Fetch 20 documents starting from a random document ID.
-        // This is Firestore's recommended way to get a random subset of documents.
-        // We can't use orderBy() here because Firestore queries are limited
-        // to one inequality filter, which in this case is on the document ID.
         return query(
             collection(firestore, 'epreuves'), 
             where(documentId(), '>=', randomId), 
@@ -54,6 +53,39 @@ export default function EpreuvesList() {
   );
   
   const { data: epreuves, isLoading, error } = useCollection<Epreuve>(epreuvesQuery);
+
+  const favoritesQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return collection(firestore, 'users', user.uid, 'favorites');
+  }, [firestore, user]);
+
+  const { data: favorites } = useCollection<Favorite>(favoritesQuery);
+
+  const favoriteIds = useMemo(() => {
+    return new Set(favorites?.map(fav => fav.id) || []);
+  }, [favorites]);
+
+  const handleFavoriteToggle = async (epreuveId: string) => {
+    if (!user) {
+        router.push('/login');
+        return;
+    }
+    if (!firestore) return;
+
+    const isFavorite = favoriteIds.has(epreuveId);
+    const favRef = doc(firestore, 'users', user.uid, 'favorites', epreuveId);
+
+    try {
+        if (isFavorite) {
+            await deleteDoc(favRef);
+        } else {
+            await setDoc(favRef, { savedAt: new Date().toISOString() });
+        }
+    } catch (error) {
+        console.error("Erreur lors de la mise à jour des favoris:", error);
+    }
+  };
+
 
   if (isLoading || !randomId) {
     return (
@@ -91,13 +123,22 @@ export default function EpreuvesList() {
       {epreuves.map((epreuve) => (
         <Card key={epreuve.id} className="flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-lg">
           <CardHeader>
-            <CardTitle className="text-lg leading-snug">{epreuve.titre}</CardTitle>
+            <div className="flex items-start justify-between gap-4">
+              <CardTitle className="text-lg leading-snug">{epreuve.titre}</CardTitle>
+              {user && (
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 flex-shrink-0"
+                    onClick={() => handleFavoriteToggle(epreuve.id)}
+                >
+                    <Star className={cn("h-5 w-5 transition-colors", favoriteIds.has(epreuve.id) ? "fill-amber-400 text-amber-400" : "text-muted-foreground hover:text-amber-400")} />
+                    <span className="sr-only">Favoris</span>
+                </Button>
+              )}
+            </div>
           </CardHeader>
           <CardContent className="flex-grow space-y-4">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Calendar className="h-4 w-4" />
-                <span>{epreuve.date}</span>
-            </div>
              {(epreuve.categories?.length > 0 || epreuve.tags?.length > 0) && (
                 <div className="flex flex-wrap gap-2">
                     {epreuve.categories.map(cat => <Badge key={cat} variant="secondary">{cat}</Badge>)}
