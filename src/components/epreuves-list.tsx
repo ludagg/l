@@ -6,14 +6,13 @@ import type { Epreuve } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { AlertCircle, SearchX, Loader2 } from 'lucide-react';
+import { SearchX, Loader2, AlertCircle } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import type { WithId } from '@/firebase/firestore/use-collection';
 import EpreuveCard from './epreuve-card';
 
 
 const PAGE_SIZE = 20;
-const SEARCH_RESULT_LIMIT = 150; // Fetch a larger batch for client-side filtering
 
 export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuery?: string, selectedTags?: string[] }) {
   const firestore = useFirestore();
@@ -46,9 +45,11 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
         const epreuvesCollection = collection(firestore, 'epreuves');
         
         if (search) {
-            // --- New Client-Side Search Logic ---
+            // --- Full Client-Side Search ---
+            // WARNING: This fetches ALL documents from the collection.
+            // This can be slow and expensive on large datasets.
             setHasMore(false); // No pagination for text search
-            const q = query(epreuvesCollection, orderBy('titre'), limit(SEARCH_RESULT_LIMIT));
+            const q = query(epreuvesCollection, orderBy('titre'));
             const querySnapshot = await getDocs(q);
             const allFetchedEpreuves = querySnapshot.docs.map(doc => ({ ...doc.data() as Epreuve, id: doc.id }));
 
@@ -137,7 +138,7 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
             <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">
                 <SearchX className="mx-auto h-12 w-12 text-muted-foreground/50" />
                 <h3 className="mt-4 text-2xl font-semibold">Aucun Résultat</h3>
-                <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond à votre recherche "{searchQuery}" dans les {SEARCH_RESULT_LIMIT} premiers documents.</p>
+                <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond à votre recherche "{searchQuery}".</p>
             </div>
         )
     }
@@ -161,15 +162,6 @@ export default function EpreuvesList({ searchQuery, selectedTags }: { searchQuer
 
   return (
     <>
-        {searchQuery && (
-          <Alert variant="default" className="mb-8 border-primary/50 text-primary">
-            <AlertCircle className="h-4 w-4 !text-primary" />
-            <AlertTitle>Recherche améliorée activée</AlertTitle>
-            <AlertDescription>
-              Les résultats de la recherche par mots-clés proviennent des {SEARCH_RESULT_LIMIT} premières épreuves. Pour une recherche exhaustive, utilisez les tags.
-            </AlertDescription>
-          </Alert>
-        )}
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {epreuves.map((epreuve) => (
             <EpreuveCard key={epreuve.id} epreuve={epreuve} />
