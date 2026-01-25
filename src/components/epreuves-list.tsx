@@ -1,7 +1,7 @@
 'use client';
 
 import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
-import { collection, query, where, documentId, limit, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, query, where, documentId, limit, doc, setDoc, deleteDoc, orderBy } from 'firebase/firestore';
 import type { Epreuve, Favorite } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, Download, Star } from 'lucide-react';
+import { AlertCircle, Download, Star, SearchX } from 'lucide-react';
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
@@ -30,7 +30,7 @@ const generateRandomFirestoreId = () => {
     return autoId;
 }
 
-export default function EpreuvesList() {
+export default function EpreuvesList({ searchQuery }: { searchQuery?: string }) {
   const firestore = useFirestore();
   const { user } = useUser();
   const router = useRouter();
@@ -39,18 +39,36 @@ export default function EpreuvesList() {
   useEffect(() => {
     // This logic now runs only on the client, preventing hydration mismatches.
     setRandomId(generateRandomFirestoreId());
-  }, []);
+  }, []); // Run once on mount
   
   const epreuvesQuery = useMemoFirebase(
     () => {
-        if (!firestore || !randomId) return null;
+        if (!firestore) return null;
+        const epreuvesCollection = collection(firestore, 'epreuves');
+
+        const search = searchQuery?.trim();
+
+        if (search) {
+            // Perform a case-sensitive prefix search.
+            // Firestore requires an orderBy clause that matches the first inequality field.
+            return query(
+                epreuvesCollection, 
+                orderBy('titre'),
+                where('titre', '>=', search),
+                where('titre', '<=', search + '\uf8ff'),
+                limit(20)
+            );
+        }
+
+        // Fallback to random if no search query
+        if (!randomId) return null; // Wait for the random ID to be generated
         return query(
-            collection(firestore, 'epreuves'), 
+            epreuvesCollection, 
             where(documentId(), '>=', randomId), 
             limit(20)
         );
     },
-    [firestore, randomId]
+    [firestore, searchQuery, randomId]
   );
   
   const { data: epreuves, isLoading, error } = useCollection<Epreuve>(epreuvesQuery);
@@ -88,7 +106,7 @@ export default function EpreuvesList() {
   };
 
 
-  if (isLoading || !randomId) {
+  if (isLoading || (!randomId && !searchQuery)) {
     return (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 9 }).map((_, i) => (
@@ -104,17 +122,26 @@ export default function EpreuvesList() {
         <AlertCircle className="h-4 w-4" />
         <AlertTitle>Erreur de chargement</AlertTitle>
         <AlertDescription>
-          Impossible de charger la liste des épreuves. Veuillez réessayer plus tard.
+          Impossible de charger la liste des épreuves. Cela peut être dû à un index manquant dans Firestore. Veuillez réessayer plus tard.
         </AlertDescription>
       </Alert>
     );
   }
 
   if (!epreuves || epreuves.length === 0) {
+     if (searchQuery) {
+        return (
+            <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">
+                <SearchX className="mx-auto h-12 w-12 text-muted-foreground/50" />
+                <h3 className="mt-4 text-2xl font-semibold">Aucun Résultat</h3>
+                <p className="text-muted-foreground mt-2">Aucune épreuve ne correspond à votre recherche "{searchQuery}".</p>
+            </div>
+        )
+    }
     return (
-        <div className="text-center py-16 rounded-lg border-2 border-dashed">
+        <div className="text-center py-16 rounded-lg border-2 border-dashed border-muted-foreground/30">
             <h3 className="text-2xl font-semibold">Aucune épreuve trouvée</h3>
-            <p className="text-muted-foreground mt-2">La base de données est peut-être vide ou aucun document aléatoire n'a pu être chargé. Actualisez la page pour réessayer.</p>
+            <p className="text-muted-foreground mt-2">La base de données est peut-être vide. Essayez d'utiliser le panneau d'administration pour scraper des sujets.</p>
         </div>
     )
   }

@@ -1,11 +1,15 @@
+'use client';
 
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Search } from 'lucide-react';
 import EpreuvesList from '@/components/epreuves-list';
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import UserNav from '@/components/auth/user-nav';
+import { Input } from '@/components/ui/input';
 
 export default function OnBuchLibrary() {
+  const [searchQuery, setSearchQuery] = useState('');
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-zinc-950">
       <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-sm">
@@ -28,7 +32,7 @@ export default function OnBuchLibrary() {
       </header>
 
       <main className="container mx-auto p-4 py-8 md:p-8">
-        <div className="mb-16 space-y-2 text-center">
+        <div className="mb-8 space-y-4 text-center">
           <h2 className="font-headline text-4xl font-bold tracking-tighter sm:text-5xl md:text-6xl">
             Votre Bibliothèque de Sujets
           </h2>
@@ -36,6 +40,17 @@ export default function OnBuchLibrary() {
             Découvrez et téléchargez des centaines de sujets d'examen pour vous
             préparer.
           </p>
+        </div>
+
+        <div className="relative mx-auto mb-12 max-w-2xl">
+          <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Rechercher une épreuve par son titre..."
+            className="w-full rounded-full bg-background py-6 pl-12 pr-4 text-base shadow-sm transition-all focus:shadow-md focus:ring-2 focus:ring-primary/50"
+          />
         </div>
 
         <Suspense
@@ -50,7 +65,7 @@ export default function OnBuchLibrary() {
             </div>
           }
         >
-          <EpreuvesList />
+          <EpreuvesList searchQuery={searchQuery} />
         </Suspense>
       </main>
     </div>
