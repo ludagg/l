@@ -15,7 +15,7 @@ import { useUser, useAuth } from '@/firebase';
 import { signOut } from 'firebase/auth';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { LogOut, User as UserIcon, Loader2 } from 'lucide-react';
+import { LogOut, Shield, Loader2 } from 'lucide-react';
 
 export default function UserNav() {
   const { user, isUserLoading } = useUser();
@@ -70,7 +70,7 @@ export default function UserNav() {
         <DropdownMenuGroup>
            <DropdownMenuItem asChild>
              <Link href="/admin">
-                <UserIcon className="mr-2 h-4 w-4" />
+                <Shield className="mr-2 h-4 w-4" />
                 <span>Administration</span>
              </Link>
            </DropdownMenuItem>

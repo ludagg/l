@@ -37,6 +37,7 @@ export default function EpreuvesList() {
   const [randomId, setRandomId] = useState<string | null>(null);
 
   useEffect(() => {
+    // This logic now runs only on the client, preventing hydration mismatches.
     setRandomId(generateRandomFirestoreId());
   }, []);
   
@@ -121,22 +122,9 @@ export default function EpreuvesList() {
   return (
     <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
       {epreuves.map((epreuve) => (
-        <Card key={epreuve.id} className="flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-lg">
+        <Card key={epreuve.id} className="group flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-xl">
           <CardHeader>
-            <div className="flex items-start justify-between gap-4">
-              <CardTitle className="text-lg leading-snug">{epreuve.titre}</CardTitle>
-              {user && (
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 flex-shrink-0"
-                    onClick={() => handleFavoriteToggle(epreuve.id)}
-                >
-                    <Star className={cn("h-5 w-5 transition-colors", favoriteIds.has(epreuve.id) ? "fill-amber-400 text-amber-400" : "text-muted-foreground hover:text-amber-400")} />
-                    <span className="sr-only">Favoris</span>
-                </Button>
-              )}
-            </div>
+            <CardTitle className="font-headline text-lg leading-snug transition-colors group-hover:text-primary">{epreuve.titre}</CardTitle>
           </CardHeader>
           <CardContent className="flex-grow space-y-4">
              {(epreuve.categories?.length > 0 || epreuve.tags?.length > 0) && (
@@ -146,13 +134,26 @@ export default function EpreuvesList() {
                 </div>
              )}
           </CardContent>
-          <CardFooter>
-            <Button asChild className="w-full">
-              <a href={epreuve.pdfLink} target="_blank" rel="noopener noreferrer">
-                <Download className="mr-2 h-4 w-4" />
-                Télécharger le sujet
-              </a>
-            </Button>
+          <CardFooter className="border-t pt-4">
+             <div className="flex w-full items-center gap-2">
+                <Button asChild className="flex-grow">
+                  <a href={epreuve.pdfLink} target="_blank" rel="noopener noreferrer">
+                    <Download className="mr-2 h-4 w-4" />
+                    Télécharger
+                  </a>
+                </Button>
+                {user && (
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="flex-shrink-0"
+                        onClick={() => handleFavoriteToggle(epreuve.id)}
+                    >
+                        <Star className={cn("h-5 w-5 transition-colors", favoriteIds.has(epreuve.id) ? "fill-amber-400 text-amber-500" : "text-muted-foreground")} />
+                        <span className="sr-only">Favoris</span>
+                    </Button>
+                )}
+              </div>
           </CardFooter>
         </Card>
       ))}
