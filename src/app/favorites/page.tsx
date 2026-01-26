@@ -12,6 +12,7 @@ import EpreuveCard from '@/components/epreuve-card';
 import UserNav from '@/components/auth/user-nav';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BookOpen, Star, SearchX, Loader2 } from 'lucide-react';
+import PageLoader from '@/components/page-loader';
 
 function FavoritesContent() {
   const firestore = useFirestore();
@@ -74,7 +75,7 @@ function FavoritesContent() {
   if (isLoading) {
     return (
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: favoriteIds.length }).map((_, i) => (
+        {Array.from({ length: favoriteIds.length || 3 }).map((_, i) => (
           <Skeleton key={i} className="h-56 w-full" />
         ))}
       </div>
@@ -111,11 +112,7 @@ export default function FavoritesPage() {
   }, [isUserLoading, user, router]);
 
   if (isUserLoading || !user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-zinc-950">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   return (

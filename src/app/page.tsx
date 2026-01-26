@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Loader2, Search, Users, X } from 'lucide-react';
+import { BookOpen, Search, Users, X } from 'lucide-react';
 import EpreuvesList from '@/components/epreuves-list';
 import { Suspense, useEffect, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -12,6 +12,7 @@ import TagFilter from '@/components/tag-filter';
 import YearFilter from '@/components/year-filter';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import PageLoader from '@/components/page-loader';
 
 export default function OnBuchLibrary() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -58,11 +59,7 @@ export default function OnBuchLibrary() {
 
   // While checking auth, show a loader to prevent content flashing
   if (isUserLoading || !user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-zinc-950">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {

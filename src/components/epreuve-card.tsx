@@ -28,6 +28,10 @@ export default function EpreuveCard({ epreuve }: { epreuve: WithId<Epreuve> }) {
     }
   };
 
+  const downloadUrl = `/api/download?url=${encodeURIComponent(epreuve.pdfLink)}`;
+  // Extract filename for the download attribute
+  const filename = epreuve.pdfLink.substring(epreuve.pdfLink.lastIndexOf('/') + 1);
+
   return (
     <Card className="group flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-xl">
       <CardHeader>
@@ -44,7 +48,7 @@ export default function EpreuveCard({ epreuve }: { epreuve: WithId<Epreuve> }) {
       <CardFooter className="border-t pt-4">
         <div className="flex w-full items-center gap-2">
           <Button asChild className="flex-grow">
-            <a href={epreuve.pdfLink} target="_blank" rel="noopener noreferrer">
+            <a href={downloadUrl} download={filename}>
               <Download className="mr-2 h-4 w-4" />
               Télécharger
             </a>

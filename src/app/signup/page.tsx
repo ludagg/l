@@ -1,11 +1,12 @@
 'use client';
 
 import SignupForm from '@/components/auth/signup-form';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import PageLoader from '@/components/page-loader';
 
 export default function SignupPage() {
   const { user, isUserLoading } = useUser();
@@ -18,32 +19,44 @@ export default function SignupPage() {
   }, [isUserLoading, user, router]);
 
   if (isUserLoading || user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-zinc-900">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <PageLoader />;
   }
   
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-4 dark:bg-zinc-900">
-      <div className="w-full max-w-md rounded-xl border bg-background p-8 shadow-lg">
-        <div className="mb-8 flex flex-col items-center text-center">
-           <Link href="/" className="mb-4 flex items-center gap-3">
-            <BookOpen className="h-10 w-10 text-primary" />
-          </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Créez votre compte OnBuch</h1>
-          <p className="text-muted-foreground">
-            Rejoignez notre communauté de préparation.
-          </p>
-        </div>
-        <SignupForm />
-        <p className="mt-8 text-center text-sm text-muted-foreground">
-            Vous avez déjà un compte ?{' '}
+     <div className="min-h-screen w-full lg:grid lg:grid-cols-2">
+       <div className="flex items-center justify-center p-4 py-12">
+        <div className="mx-auto grid w-[350px] gap-6">
+          <div className="grid gap-2 text-center">
+            <h1 className="text-3xl font-bold">Créer un compte</h1>
+            <p className="text-balance text-muted-foreground">
+              Rejoignez la plus grande bibliothèque d'épreuves en ligne.
+            </p>
+          </div>
+          <SignupForm />
+          <div className="mt-4 text-center text-sm">
+            Vous avez déjà un compte?{' '}
             <Link href="/login" className="font-medium text-primary hover:underline">
               Connectez-vous
             </Link>
-          </p>
+          </div>
+        </div>
+      </div>
+      <div className="relative hidden flex-col bg-muted p-10 text-white dark:border-l lg:flex">
+         <div className="absolute inset-0 bg-gradient-to-tr from-primary to-orange-500/80" />
+        <div className="relative z-20 flex items-center text-lg font-medium">
+          <Link href="/" className="flex items-center gap-3">
+            <BookOpen className="h-8 w-8" />
+            <span className="font-headline text-2xl font-bold">OnBuch Library</span>
+          </Link>
+        </div>
+        <div className="relative z-20 mt-auto">
+          <blockquote className="space-y-2">
+            <p className="text-lg">
+              &ldquo;La bibliothèque numérique qui centralise tous vos sujets d'examens. Accédez à des milliers de documents en un clin d'œil.&rdquo;
+            </p>
+            <footer className="text-sm">La Communauté OnBuch</footer>
+          </blockquote>
+        </div>
       </div>
     </div>
   );

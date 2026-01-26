@@ -1,11 +1,12 @@
 'use client';
 
 import LoginForm from '@/components/auth/login-form';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import PageLoader from '@/components/page-loader';
 
 export default function LoginPage() {
   const { user, isUserLoading } = useUser();
@@ -18,32 +19,44 @@ export default function LoginPage() {
   }, [isUserLoading, user, router]);
 
   if (isUserLoading || user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-zinc-900">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-4 dark:bg-zinc-900">
-      <div className="w-full max-w-md rounded-xl border bg-background p-8 shadow-lg">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <Link href="/" className="mb-4 flex items-center gap-3">
-            <BookOpen className="h-10 w-10 text-primary" />
+    <div className="min-h-screen w-full lg:grid lg:grid-cols-2">
+      <div className="relative hidden flex-col bg-muted p-10 text-white dark:border-r lg:flex">
+        <div className="absolute inset-0 bg-gradient-to-tr from-primary to-orange-500/80" />
+        <div className="relative z-20 flex items-center text-lg font-medium">
+          <Link href="/" className="flex items-center gap-3">
+            <BookOpen className="h-8 w-8" />
+            <span className="font-headline text-2xl font-bold">OnBuch Library</span>
           </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Connectez-vous à OnBuch</h1>
-          <p className="text-muted-foreground">
-            Ravi de vous revoir !
-          </p>
         </div>
-        <LoginForm />
-         <p className="mt-8 text-center text-sm text-muted-foreground">
-            Pas de compte ?{' '}
+        <div className="relative z-20 mt-auto">
+          <blockquote className="space-y-2">
+            <p className="text-lg">
+              &ldquo;La bibliothèque numérique qui centralise tous vos sujets d'examens. Accédez à des milliers de documents en un clin d'œil.&rdquo;
+            </p>
+            <footer className="text-sm">La Communauté OnBuch</footer>
+          </blockquote>
+        </div>
+      </div>
+      <div className="flex items-center justify-center p-4 py-12">
+        <div className="mx-auto grid w-[350px] gap-6">
+          <div className="grid gap-2 text-center">
+            <h1 className="text-3xl font-bold">Connexion</h1>
+            <p className="text-balance text-muted-foreground">
+              Entrez vos identifiants pour accéder à votre compte
+            </p>
+          </div>
+          <LoginForm />
+          <div className="mt-4 text-center text-sm">
+            Pas encore de compte?{' '}
             <Link href="/signup" className="font-medium text-primary hover:underline">
               Inscrivez-vous
             </Link>
-          </p>
+          </div>
+        </div>
       </div>
     </div>
   );

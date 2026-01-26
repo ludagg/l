@@ -5,13 +5,14 @@ import ScraperDashboard from '@/components/scraper-dashboard';
 import { Suspense, useEffect } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import UserNav from '@/components/auth/user-nav';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useUser } from '@/firebase';
 import { useRouter } from 'next/navigation';
 import EpreuvesTable from '@/components/epreuves-table';
 import TagProcessor from '@/components/tag-processor';
 import DataExporter from '@/components/data-exporter';
+import PageLoader from '@/components/page-loader';
 
 export default function AdminPage() {
   const { user, isUserLoading } = useUser();
@@ -26,11 +27,7 @@ export default function AdminPage() {
 
   // While checking auth, show a loader to prevent content flashing
   if (isUserLoading || !user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-zinc-900">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   return (
