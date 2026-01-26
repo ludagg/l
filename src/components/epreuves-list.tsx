@@ -6,7 +6,7 @@ import type { Epreuve } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { SearchX, Loader2, AlertCircle } from 'lucide-react';
+import { SearchX, Loader2, AlertCircle, Rocket } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import type { WithId } from '@/firebase/firestore/use-collection';
 import EpreuveCard from './epreuve-card';
@@ -120,6 +120,21 @@ export default function EpreuvesList({ searchQuery, selectedTags, selectedYear }
     }
   };
 
+  const AdBox = () => (
+    <a
+      href="https://onbuch.rweb.site"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group flex transform flex-col transition-all hover:-translate-y-1 hover:shadow-xl rounded-lg border-2 border-dashed border-primary/50 shadow-lg p-8 items-center justify-center text-center bg-background"
+    >
+        <Rocket className="h-10 w-10 text-primary mb-4" />
+        <h3 className="font-headline text-lg font-bold leading-tight text-foreground">Découvrez l'application OnBuch complète :</h3>
+        <p className="mt-2 font-semibold text-primary hover:underline">
+        onbuch.rweb.site
+        </p>
+    </a>
+  );
+
   if (isLoading) {
     return (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -182,9 +197,15 @@ export default function EpreuvesList({ searchQuery, selectedTags, selectedYear }
   return (
     <>
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {epreuves.map((epreuve) => (
-            <EpreuveCard key={epreuve.id} epreuve={epreuve} />
-        ))}
+        {epreuves.flatMap((epreuve, index) => {
+            const card = <EpreuveCard key={epreuve.id} epreuve={epreuve} />;
+            
+            if (index === 1) { // After the second item
+              return [card, <AdBox key="ad-box" />];
+            }
+            
+            return [card];
+        })}
         </div>
         {hasMore && !isLoading && (
             <div className="mt-12 flex justify-center">
