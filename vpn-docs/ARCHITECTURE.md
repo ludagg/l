@@ -13,6 +13,7 @@ vpn-app (Expo / React Native, Android)      vpn-backend (Fastify + SQLite)      
 ## Flux principaux
 1. **Premier lancement** : l'app génère un `deviceId`, appelle `POST /mobile/register`, reçoit un `secret` (stocké dans Keystore/SecureStore) puis signe chaque requête (HMAC-SHA256 sur `ts, méthode, url, corps`).
 2. **Forfait** : jeton (`/provision/activatePlan`), essai gratuit (`/mobile/trial`) ou **achat manuel par WhatsApp** : l'app ouvre WhatsApp (forfait + ID appareil), vous encaissez puis créditez l'appareil depuis `/admin-ui` ou envoyez un jeton. Les forfaits actifs se **cumulent**.
+3. **Trois modes** : Rapide (VLESS Reality direct), Discret (VLESS WebSocket TLS via CloudFront → Caddy → sing-box) et Secours (tunnel DNS). Bascule automatique dans cet ordre si le mode choisi échoue.
 3. **Connexion** : `POST /mobile/connect` (forfait actif requis) renvoie `{server, credentials}` ; l'app construit la config sing-box (`singboxConfig.ts`) et la passe au module natif. Les identifiants sont mis en cache pour se reconnecter hors ligne.
 4. **Comptage** : seul le serveur VPN fait foi. `collect_usage.py` lit les compteurs par utilisateur et les envoie à `/internal/usage` ; le forfait épuisé retire l'utilisateur de `/internal/singbox-users`, et `sync_users.py` recharge sing-box.
 5. **Repli** : si le mode Rapide échoue et que « Secours DNS » est activé, l'app bascule sur le serveur DNSTT.

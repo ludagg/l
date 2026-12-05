@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export interface Plan { active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null }
-export interface ServerRow { id: string; name: string; protocol: 'vless-reality' | 'dnstt'; host: string; port: number; params: Record<string, string>; weight: number; active: number }
+export interface ServerRow { id: string; name: string; protocol: 'vless-reality' | 'vless-ws' | 'dnstt'; host: string; port: number; params: Record<string, string>; weight: number; active: number }
 export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string }
 
 export class HttpError extends Error {
@@ -150,7 +150,7 @@ export class Service {
     return rows.map((r) => this.mapServer(r));
   }
   upsertServer(s: { id: string; name: string; protocol: string; host: string; port: number; params?: Record<string, string>; weight?: number; active?: boolean }) {
-    if (s.protocol !== 'vless-reality' && s.protocol !== 'dnstt') throw new HttpError(400, 'protocole invalide');
+    if (!['vless-reality', 'vless-ws', 'dnstt'].includes(s.protocol)) throw new HttpError(400, 'protocole invalide');
     this.db.prepare(`INSERT INTO servers (id,name,protocol,host,port,params,weight,active) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, protocol=excluded.protocol, host=excluded.host, port=excluded.port, params=excluded.params, weight=excluded.weight, active=excluded.active`)
       .run(s.id, s.name, s.protocol, s.host, s.port, JSON.stringify(s.params ?? {}), s.weight ?? 1, s.active === false ? 0 : 1);

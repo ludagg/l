@@ -52,7 +52,7 @@ export function openDb(path: string): DatabaseSync {
     CREATE TABLE IF NOT EXISTS servers (
       id       TEXT PRIMARY KEY,
       name     TEXT NOT NULL,
-      protocol TEXT NOT NULL CHECK (protocol IN ('vless-reality','dnstt')),
+      protocol TEXT NOT NULL CHECK (protocol IN ('vless-reality','vless-ws','dnstt')),
       host     TEXT NOT NULL,
       port     INTEGER NOT NULL,
       params   TEXT NOT NULL DEFAULT '{}', -- JSON : sni, public_key, short_id, domaine NS, clé dnstt…
@@ -80,6 +80,16 @@ export function openDb(path: string): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS events_idx ON events(kind, key, at);
   `);
+  // Migration : anciennes bases dont la contrainte de protocole ignore « vless-ws » (mode Discret).
+  const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE name='servers'").get() as { sql: string } | undefined)?.sql ?? '';
+  if (ddl && !ddl.includes('vless-ws')) {
+    db.exec(`ALTER TABLE servers RENAME TO servers_old;
+      CREATE TABLE servers (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+        protocol TEXT NOT NULL CHECK (protocol IN ('vless-reality','vless-ws','dnstt')),
+        host TEXT NOT NULL, port INTEGER NOT NULL, params TEXT NOT NULL DEFAULT '{}', weight INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1);
+      INSERT INTO servers SELECT id,name,protocol,host,port,params,weight,active FROM servers_old;
+      DROP TABLE servers_old;`);
+  }
   addColumn(db, 'payments', 'note', 'TEXT');
   addColumn(db, 'devices', 'secret', 'TEXT');
   addColumn(db, 'devices', 'blocked', 'INTEGER NOT NULL DEFAULT 0');

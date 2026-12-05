@@ -128,3 +128,25 @@ test('revendeurs, administration, version, blocage', async () => {
   assert.equal((await app.inject({ url: '/admin/stats', headers: admin })).json().devices, 1);
   assert.ok((await app.inject({ url: '/admin-ui' })).body.includes('Administration'));
 });
+
+test('serveur « vless-ws » (mode Discret) accepté, protocole inconnu refusé', async () => {
+  const app = setup(); const d = await device(app);
+  await d.call('POST', '/provision/activatePlan', { token: await mint(app, 1, 1) });
+  const post = (protocol: string) => app.inject({ method: 'POST', url: '/admin/servers', headers: admin, payload: { id: 'cdn', name: 'CDN', protocol, host: 'dxxxx.cloudfront.net', port: 443, params: { path: '/ws' } } });
+  assert.equal((await post('vless-ws')).statusCode, 200);
+  assert.equal((await post('wireguard')).statusCode, 400);
+  const cfg = (await d.call('POST', '/mobile/connect', { serverId: 'cdn' })).json();
+  assert.equal(cfg.server.protocol, 'vless-ws'); assert.equal(cfg.server.params.path, '/ws');
+});
+
+test('migration : ancienne table servers sans « vless-ws »', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { openDb: open } = await import('../src/db.js');
+  const dir = (await import('node:fs')).mkdtempSync('/tmp/krypton-mig-'); const path = `${dir}/v.db`;
+  const old = new DatabaseSync(path);
+  old.exec(`CREATE TABLE servers (id TEXT PRIMARY KEY, name TEXT NOT NULL, protocol TEXT NOT NULL CHECK (protocol IN ('vless-reality','dnstt')), host TEXT NOT NULL, port INTEGER NOT NULL, params TEXT NOT NULL DEFAULT '{}', weight INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1);
+    INSERT INTO servers VALUES ('a','A','dnstt','h',53,'{}',1,1);`); old.close();
+  const db = open(path);
+  db.prepare("INSERT INTO servers (id,name,protocol,host,port) VALUES ('b','B','vless-ws','h',443)").run();
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM servers').get() as { n: number }).n, 2);
+});

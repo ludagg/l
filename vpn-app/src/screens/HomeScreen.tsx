@@ -9,7 +9,7 @@ import Sparkline from '../components/Sparkline';
 import Icon from '../components/Icon';
 import { c, radius, space } from '../theme';
 import { t } from '../i18n';
-import { modeOf } from '../core/servers';
+import { MODE_ICON, modeOf } from '../core/servers';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
@@ -21,6 +21,7 @@ export default function HomeScreen() {
   const on = status === 'connected';
   const locked = status !== 'disconnected' && status !== 'error';
   const hasDns = servers.some((s) => modeOf(s) === 'dns');
+  const hasCdn = servers.some((s) => modeOf(s) === 'cdn');
   useEffect(() => { if (!on) return; const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, [on]);
 
   const left = plan.totalBytes - plan.usedBytes;
@@ -37,7 +38,7 @@ export default function HomeScreen() {
 
       {/* Mode */}
       <View style={{ marginTop: space.xxl, flexDirection: 'row', padding: 4, borderRadius: radius.md + 2, backgroundColor: c.glass, borderWidth: 1, borderColor: c.glassBorder, opacity: locked ? 0.5 : 1 }}>
-        {([['fast', true], ['dns', hasDns]] as const).map(([m, avail]) => {
+        {([['fast', true], ['cdn', hasCdn], ['dns', hasDns]] as const).map(([m, avail]) => {
           const sel = mode === m;
           return (
             <Pressable key={m} disabled={locked || !avail} onPress={() => setMode(m)} accessibilityRole="button" accessibilityState={{ selected: sel, disabled: locked || !avail }}
@@ -61,9 +62,9 @@ export default function HomeScreen() {
       {/* Serveur */}
       <Pressable onPress={() => setTab('servers')} accessibilityRole="button" accessibilityLabel={`${t('home.server')} ${server.name}`} style={{ marginTop: space.md }}>
         <Card style={{ marginBottom: 0, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(43,208,224,0.14)', alignItems: 'center', justifyContent: 'center' }}><Icon name={mode === 'dns' ? 'wifi' : 'bolt'} size={20} color={c.cyan} /></View>
+          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(43,208,224,0.14)', alignItems: 'center', justifyContent: 'center' }}><Icon name={MODE_ICON[mode]} size={20} color={c.cyan} /></View>
           <View style={{ flex: 1 }}><Dim>{t('home.server')}</Dim><T v="bodyStrong" numberOfLines={1}>{server.name}</T></View>
-          <Chip label={mode === 'dns' ? t('home.backup') : t('home.fast')} tone="accent" />
+          <Chip label={t(`mode.${mode}`)} tone="accent" />
           <Icon name="chevron" size={18} color={c.dim} />
         </Card>
       </Pressable>

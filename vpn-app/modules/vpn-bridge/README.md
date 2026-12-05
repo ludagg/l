@@ -25,6 +25,7 @@ npx expo prebuild --platform android && cd android && ./gradlew assembleDebug
 - Le module Kotlin **compile** contre le vrai libbox (`:vpn-bridge:compileDebugKotlin`).
 - La config générée par `singboxConfig.ts` est **acceptée** par `sing-box check` (1.14.7), modes Rapide et Secours.
 - Tunnel **VLESS Reality** de bout en bout (serveur gabarit `vpn-server/sing-box/config.template.json` + client), compte `bootstrap` bloqué hors domaine API.
+- Tunnel **Discret** (VLESS WebSocket) de bout en bout, config client et serveur validées par `sing-box check` ; la couche TLS/CloudFront n'a pas pu être testée ici.
 - Tunnel **DNS** de bout en bout : sing-box → SOCKS → dnsttlib → DNS UDP → dnstt-server → SOCKS serveur (`go test` dans `dnstt/`).
 
 ## Ce qui n'est PAS vérifié

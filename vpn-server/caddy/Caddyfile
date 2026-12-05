@@ -2,3 +2,10 @@
 	encode zstd gzip
 	reverse_proxy api:8080
 }
+
+# Origine du CDN (mode « Discret ») : CloudFront se connecte ici en HTTPS (port 8443) et Caddy relaie /ws vers sing-box.
+{$ORIGIN_DOMAIN} {
+	@ws path /ws
+	reverse_proxy @ws host.docker.internal:10000
+	respond "ok" 200
+}

@@ -16,6 +16,7 @@ echo "== Pare-feu (ne coupez pas votre propre SSH : adaptez le port si besoin)"
 SSH_PORT=$(ss -tlnp | awk '/sshd/ {split($4,a,":"); print a[length(a)]; exit}'); SSH_PORT=${SSH_PORT:-22}
 ufw default deny incoming; ufw default allow outgoing
 ufw allow "$SSH_PORT"/tcp; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 8443/tcp; ufw allow 53/udp
+ufw allow from 172.16.0.0/12 to any port 10000 proto tcp   # Caddy (Docker) -> sing-box WebSocket ; 10000 reste fermé à Internet
 ufw --force enable
 
 echo "== Libération du port 53 (systemd-resolved)"

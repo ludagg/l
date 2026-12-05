@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fallbackOrder } from '../src/core/servers';
 import { buildDnsttArgs, buildSingboxConfig } from '../src/core/singboxConfig';
 import { ConnectConfig, Settings } from '../src/core/types';
 
@@ -27,4 +28,18 @@ test('format DNS sing-box ≥ 1.14 (anciennes formes supprimées)', () => {
   const c = buildSingboxConfig(fast, S) as any;
   assert.equal(c.dns.servers[0].type, 'https'); assert.equal(c.dns.servers[0].server, '1.1.1.1'); assert.equal(c.dns.servers[0].address, undefined);
   assert.equal(c.route.default_domain_resolver, 'remote');
+});
+test('mode discret : VLESS en WebSocket TLS via CDN, sans flow Vision', () => {
+  const cdn = { server: { id: 'c', name: 'CDN', host: 'dxxxx.cloudfront.net', port: 443, protocol: 'vless-ws', params: { path: '/ws' } }, credentials: creds } as any;
+  const o = (buildSingboxConfig(cdn, S) as any).outbounds[0];
+  assert.equal(o.type, 'vless'); assert.equal(o.flow, undefined);
+  assert.equal(o.transport.type, 'ws'); assert.equal(o.transport.path, '/ws'); assert.equal(o.transport.headers.Host, 'dxxxx.cloudfront.net');
+  assert.equal(o.tls.server_name, 'dxxxx.cloudfront.net'); assert.equal(o.tls.reality, undefined);
+});
+test('ordre de bascule : rapide -> discret -> secours', () => {
+  const mk = (id: string, protocol: any) => ({ id, name: id, host: 'h', port: 1, protocol, params: {} });
+  const all = [mk('d', 'dnstt'), mk('w', 'vless-ws'), mk('r', 'vless-reality')];
+  assert.deepEqual(fallbackOrder(all[2], all, true).map((s) => s.id), ['r', 'w', 'd']);
+  assert.deepEqual(fallbackOrder(all[1], all, true).map((s) => s.id), ['w', 'd']);
+  assert.deepEqual(fallbackOrder(all[2], all, false).map((s) => s.id), ['r']);
 });

@@ -1,5 +1,7 @@
 export type VpnStatus = 'disconnected' | 'connecting' | 'connected' | 'disconnecting' | 'error';
-export type Protocol = 'vless-reality' | 'dnstt';
+export type Protocol = 'vless-reality' | 'vless-ws' | 'dnstt';
+/** Rapide = Reality direct ; Discret = WebSocket via CDN ; Secours = tunnel DNS. */
+export type Mode = 'fast' | 'cdn' | 'dns';
 
 export interface Server {
   id: string;

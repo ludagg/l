@@ -10,6 +10,11 @@
                      "private_key": "@@REALITY_PRIVATE_KEY@@", "short_id": ["@@REALITY_SHORT_ID@@"] }
       }
     },
+    {
+      "type": "vless", "tag": "vless-ws-in", "listen": "0.0.0.0", "listen_port": 10000,
+      "users": "@@WS_USERS@@",
+      "transport": { "type": "ws", "path": "/ws" }
+    },
     { "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080, "users": "@@SOCKS_USERS@@" }
   ],
   "outbounds": [ { "type": "direct", "tag": "direct" }, { "type": "block", "tag": "block" } ],
@@ -21,6 +26,6 @@
     "final": "direct"
   },
   "experimental": {
-    "v2ray_api": { "listen": "127.0.0.1:8081", "stats": { "enabled": true, "inbounds": ["vless-in", "socks-in"], "users": "@@STATS_USERS@@" } }
+    "v2ray_api": { "listen": "127.0.0.1:8081", "stats": { "enabled": true, "inbounds": ["vless-in", "vless-ws-in", "socks-in"], "users": "@@STATS_USERS@@" } }
   }
 }

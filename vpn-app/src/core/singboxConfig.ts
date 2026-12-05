@@ -10,7 +10,14 @@ export const DNSTT_LOCAL_PORT = 7000;
  */
 export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Settings) {
   const dns = server.protocol === 'dnstt';
-  const outbound = dns
+  const ws = server.protocol === 'vless-ws';
+  const outbound = ws
+    ? {
+        type: 'vless', tag: 'proxy', server: server.host, server_port: server.port, uuid: credentials.uuid,
+        tls: { enabled: true, server_name: server.params.sni || server.host, utls: { enabled: true, fingerprint: 'chrome' } },
+        transport: { type: 'ws', path: server.params.path || '/ws', headers: { Host: server.params.ws_host || server.host } },
+      }
+    : dns
     ? { type: 'socks', tag: 'proxy', server: '127.0.0.1', server_port: DNSTT_LOCAL_PORT, version: '5', username: credentials.name, password: credentials.password }
     : {
         type: 'vless', tag: 'proxy', server: server.host, server_port: server.port, uuid: credentials.uuid, flow: 'xtls-rprx-vision',

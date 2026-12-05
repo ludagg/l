@@ -6,6 +6,7 @@
 ## Vue d'ensemble
 ```
 Téléphone ──443/TCP (VLESS Reality)──► sing-box ──► Internet            (mode Rapide)
+Téléphone ──443/TCP (WebSocket TLS)──► CloudFront ──8443──► Caddy ──► sing-box :10000 ──► Internet   (mode Discret)
 Téléphone ──53/UDP (DNS) ──► dnstt-server ──► sing-box SOCKS 127.0.0.1:1080 ──► Internet   (mode Secours)
 Téléphone ──HTTPS──► Caddy ──► API (vpn-backend)
 sync_users.py  : API → /internal/singbox-users → config sing-box → rechargement (chaque minute)
@@ -30,6 +31,18 @@ sudo ./scripts/install_timers.sh          # sync_users + collect_usage chaque mi
 ```
 Puis, sur l'API, déclarer les serveurs avec les valeurs affichées par le bootstrap
 (`public_key` Reality, `short_id`, `sni` ; `domain` et `public_key` DNSTT) : voir `vpn-backend/README.md`.
+
+## Mode Discret : CloudFront devant le VPS
+Le trafic ressemble à du HTTPS vers Amazon. Le VPS n'est jamais contacté directement par le téléphone.
+1. DNS : `origin.exemple.com` (A → IP du VPS), **nuage gris** si le DNS est chez Cloudflare. Renseigner `ORIGIN_DOMAIN` dans `.env`.
+2. Caddy obtient le certificat de l'origine et relaie `/ws` vers sing-box (port 10000, fermé à Internet, ouvert seulement à Docker).
+3. AWS CloudFront → *Create distribution* :
+   - Origin domain `origin.exemple.com`, protocole **HTTPS only**, **HTTPS port 8443** ;
+   - Viewer protocol policy **HTTP and HTTPS** ; méthodes autorisées : toutes ;
+   - Cache policy **CachingDisabled**, Origin request policy **AllViewer** ; pas de WAF.
+4. Test du handshake : `curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" https://dxxxx.cloudfront.net/ws` doit répondre `101` (ou `400` de sing-box faute de vrai client : l'important est de ne pas avoir 301/403/502).
+5. Déclarer le serveur dans l'API : `protocol: "vless-ws"`, `host: "dxxxx.cloudfront.net"`, `port: 443`, `params: {"path": "/ws"}`.
+Limite : derrière CloudFront, le serveur ne voit plus l'IP réelle des clients ; les limites par IP de l'API ne s'appliquent pas à ce trafic (le quota par appareil, lui, fonctionne).
 
 ## Accès à 0 Mo : l'utilisateur « bootstrap »
 À 0 Mo, l'app ne peut pas joindre l'API (inscription, jetons) sans tunnel, et le tunnel exige des identifiants obtenus auprès de l'API.

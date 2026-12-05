@@ -6,10 +6,10 @@ import { createEngine } from './engine';
 import { Api, ApiError, Identity } from './api';
 import { API_URL, APP_VERSION } from './config';
 import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from './device';
-import { FALLBACK_SERVERS, modeOf } from './servers';
+import { FALLBACK_SERVERS, fallbackOrder, modeOf } from './servers';
 import { t } from '../i18n';
 export type TabKey = 'home' | 'servers' | 'plan' | 'settings';
-import { ConnectConfig, LogEntry, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
+import { ConnectConfig, LogEntry, Mode, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
 
 
 const DEFAULTS: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '' };
@@ -24,7 +24,7 @@ interface Ctx {
   ready: boolean; onboarded: boolean; finishOnboarding(): void;
   tab: TabKey; setTab(t: TabKey): void;
   status: VpnStatus; stats: TrafficStats; plan: Plan; deviceId: string; logs: LogEntry[]; online: boolean;
-  servers: Server[]; server: Server; setServer(s: Server): void; mode: 'fast' | 'dns'; setMode(m: 'fast' | 'dns'): void;
+  servers: Server[]; server: Server; setServer(s: Server): void; mode: Mode; setMode(m: Mode): void;
   offers: PlanOffer[]; whatsapp: string | null; version: VersionInfo | null;
   settings: Settings; updateSettings(p: Partial<Settings>): void;
   pendingToken: string | null; clearPendingToken(): void;
@@ -163,7 +163,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (status !== 'disconnected' && status !== 'error') return;
     if (!api) return;
     wantConnected.current = true; retries.current = 0;
-    const order = [server, ...(settings.dnsFallback && modeOf(server) === 'fast' ? servers.filter((s) => modeOf(s) === 'dns') : [])];
+    const order = fallbackOrder(server, servers, settings.dnsFallback);
     let failure = '';
     for (const target of order) {
       try { log('info', `connexion à ${target.name}`); await connectOnce(target); if (target.id !== server.id) log('warn', t('home.fallbackUsed')); return; }

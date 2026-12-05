@@ -13,13 +13,14 @@ users = json.load(urllib.request.urlopen(req, timeout=15))['users']
 reality = json.load(open(STATE))
 
 vless = [{'name': u['name'], 'uuid': u['uuid'], 'flow': 'xtls-rprx-vision'} for u in users]
+ws = [{'name': u['name'], 'uuid': u['uuid']} for u in users]   # mode CDN : pas de flow Vision en WebSocket
 socks = [{'username': u['name'], 'password': u['password']} for u in users] + [{'username': 'bootstrap', 'password': env['BOOTSTRAP_PASSWORD']}]
 names = [u['name'] for u in users]
 
 tpl = open(os.path.join(ROOT, 'sing-box', 'config.template.json')).read()
 for k, v in {'REALITY_SNI': env['REALITY_SNI'], 'REALITY_PRIVATE_KEY': reality['private_key'], 'REALITY_SHORT_ID': reality['short_id'], 'API_DOMAIN': env['API_DOMAIN']}.items():
     tpl = tpl.replace(f'@@{k}@@', v)
-cfg = json.loads(tpl.replace('"@@VLESS_USERS@@"', json.dumps(vless)).replace('"@@SOCKS_USERS@@"', json.dumps(socks)).replace('"@@STATS_USERS@@"', json.dumps(names)))
+cfg = json.loads(tpl.replace('"@@VLESS_USERS@@"', json.dumps(vless)).replace('"@@WS_USERS@@"', json.dumps(ws)).replace('"@@SOCKS_USERS@@"', json.dumps(socks)).replace('"@@STATS_USERS@@"', json.dumps(names)))
 new = json.dumps(cfg, indent=2)
 
 old = open(OUT).read() if os.path.exists(OUT) else ''

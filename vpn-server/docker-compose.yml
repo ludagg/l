@@ -13,7 +13,8 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports: [ "80:80", "8443:443" ]
-    environment: { API_DOMAIN: "${API_DOMAIN}" }
+    environment: { API_DOMAIN: "${API_DOMAIN}", ORIGIN_DOMAIN: "${ORIGIN_DOMAIN}" }
+    extra_hosts: [ "host.docker.internal:host-gateway" ]
     volumes: [ "./caddy/Caddyfile:/etc/caddy/Caddyfile:ro", "./data/caddy:/data" ]
     depends_on: [ api ]
   sing-box:
