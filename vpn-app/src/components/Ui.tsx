@@ -1,14 +1,44 @@
 import React from 'react';
 import { StyleProp, Text, TextStyle, View, ViewStyle } from 'react-native';
-import { c, font } from '../theme';
+import { c, radius, space, type, TypeKey } from '../theme';
+import Icon, { IconName } from './Icon';
 
-export const Card = ({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) => (
-  <View style={[{ backgroundColor: c.glass, borderColor: c.glassBorder, borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 12 }, style]}>{children}</View>
+type TP = { children: React.ReactNode; style?: StyleProp<TextStyle>; v?: TypeKey; color?: string; w?: 'regular' | 'semi' | 'bold'; numberOfLines?: number };
+const LEGACY: Record<string, TypeKey> = { regular: 'body', semi: 'bodyStrong', bold: 'title' };
+/** Texte : toujours passer par une variante de l'échelle typographique (`v`). */
+export const T = ({ children, style, v, w, color = c.text, numberOfLines }: TP) => (
+  <Text maxFontSizeMultiplier={1.3} numberOfLines={numberOfLines} style={[type[v ?? LEGACY[w ?? 'regular']], { color }, style]}>{children}</Text>
 );
-type TP = { children: React.ReactNode; style?: StyleProp<TextStyle>; w?: 'regular' | 'semi' | 'bold' };
-export const T = ({ children, style, w = 'regular' }: TP) => <Text style={[{ color: c.text, fontSize: 15, fontFamily: font[w] }, style]}>{children}</Text>;
-export const Dim = ({ children, style }: Omit<TP, 'w'>) => <T style={[{ color: c.dim, fontSize: 12 }, style]}>{children}</T>;
-export const Title = ({ children }: { children: React.ReactNode }) => <T w="bold" style={{ fontSize: 24, marginBottom: 16 }}>{children}</T>;
+export const Dim = ({ children, style, v = 'caption' }: Omit<TP, 'color' | 'w'>) => <T v={v} color={c.dim} style={style}>{children}</T>;
+export const Label = ({ children }: { children: React.ReactNode }) => <T v="label" color={c.faint} style={{ textTransform: 'uppercase', marginBottom: space.sm }}>{children}</T>;
+export const Title = ({ children, sub }: { children: React.ReactNode; sub?: string }) => (
+  <View style={{ marginBottom: space.xl }}><T v="title">{children}</T>{!!sub && <Dim style={{ marginTop: 4 }} v="body">{sub}</Dim>}</View>
+);
+
+export const Card = ({ children, style, tone }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; tone?: 'warn' | 'accent' }) => (
+  <View style={[{ backgroundColor: c.glass, borderColor: tone === 'warn' ? 'rgba(255,184,107,0.5)' : tone === 'accent' ? c.violetLight : c.glassBorder, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, marginBottom: space.md }, style]}>{children}</View>
+);
+
+export const Chip = ({ label, icon, tone = 'neutral' }: { label: string; icon?: IconName; tone?: 'neutral' | 'ok' | 'accent' | 'warn' }) => {
+  const col = tone === 'ok' ? c.ok : tone === 'warn' ? c.warn : tone === 'accent' ? c.cyanSoft : c.dim;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.07)', alignSelf: 'flex-start' }}>
+      {icon && <Icon name={icon} size={13} color={col} stroke={2.2} />}
+      <T v="micro" color={col}>{label}</T>
+    </View>
+  );
+};
+
+export const Divider = () => <View style={{ height: 1, backgroundColor: c.hairline, marginVertical: space.sm }} />;
+
+/** Ligne de liste : icône, titre, sous-titre, élément de droite. */
+export const Row = ({ icon, title, sub, right }: { icon?: IconName; title: string; sub?: string; right?: React.ReactNode }) => (
+  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52 }}>
+    {icon && <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: 'rgba(154,137,255,0.16)', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={19} color={c.violetLight} /></View>}
+    <View style={{ flex: 1 }}><T v="bodyStrong">{title}</T>{!!sub && <Dim>{sub}</Dim>}</View>
+    {right}
+  </View>
+);
 
 /** Halo doux fait de cercles concentriques translucides (pas de flou natif en RN). */
 export const Glow = ({ color, size, opacity = 0.5, style }: { color: string; size: number; opacity?: number; style?: StyleProp<ViewStyle> }) => (
@@ -21,8 +51,17 @@ export const Glow = ({ color, size, opacity = 0.5, style }: { color: string; siz
 
 export const Background = ({ children }: { children: React.ReactNode }) => (
   <View style={{ flex: 1, backgroundColor: c.bg, overflow: 'hidden' }}>
-    <Glow color={c.violet} size={420} opacity={0.7} style={{ top: -150, right: -170 }} />
-    <Glow color={c.cyan} size={420} opacity={0.45} style={{ bottom: 40, left: -210 }} />
+    <Glow color={c.violet} size={440} opacity={0.6} style={{ top: -170, right: -180 }} />
+    <Glow color={c.cyan} size={420} opacity={0.32} style={{ bottom: 60, left: -220 }} />
     {children}
+  </View>
+);
+
+export const Empty = ({ icon, title, sub, children }: { icon: IconName; title: string; sub?: string; children?: React.ReactNode }) => (
+  <View style={{ alignItems: 'center', paddingVertical: space.huge, paddingHorizontal: space.xl }}>
+    <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.glass, borderWidth: 1, borderColor: c.glassBorder, alignItems: 'center', justifyContent: 'center', marginBottom: space.lg }}><Icon name={icon} size={30} color={c.dim} /></View>
+    <T v="heading" style={{ textAlign: 'center' }}>{title}</T>
+    {!!sub && <Dim v="body" style={{ textAlign: 'center', marginTop: 6 }}>{sub}</Dim>}
+    {children && <View style={{ marginTop: space.lg, alignSelf: 'stretch' }}>{children}</View>}
   </View>
 );

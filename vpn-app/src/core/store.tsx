@@ -8,8 +8,7 @@ import { API_URL, APP_VERSION } from './config';
 import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from './device';
 import { FALLBACK_SERVERS, modeOf } from './servers';
 import { t } from '../i18n';
-import type { TabKey } from '../components/TabIcon';
-export type { TabKey };
+export type TabKey = 'home' | 'servers' | 'plan' | 'settings';
 import { ConnectConfig, LogEntry, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
 
 
@@ -17,7 +16,11 @@ const DEFAULTS: Settings = { killSwitch: false, autoReconnect: true, blockQuic: 
 const NO_PLAN: Plan = { active: false, totalBytes: 0, usedBytes: 0, expiresAt: null };
 const ZERO: TrafficStats = { upBps: 0, downBps: 0, upBytes: 0, downBytes: 0 };
 
+export interface ToastMsg { id: number; msg: string; kind: 'error' | 'success' | 'info' }
+
 interface Ctx {
+  toast: ToastMsg | null; notify(msg: string, kind?: ToastMsg['kind']): void;
+  connectedAt: number | null; downHistory: number[]; trialUsed: boolean;
   ready: boolean; onboarded: boolean; finishOnboarding(): void;
   tab: TabKey; setTab(t: TabKey): void;
   status: VpnStatus; stats: TrafficStats; plan: Plan; deviceId: string; logs: LogEntry[]; online: boolean;
@@ -52,10 +55,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [version, setVersion] = useState<VersionInfo | null>(null);
   const [settings, setSettings] = useState(DEFAULTS);
   const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMsg | null>(null);
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
+  const [downHistory, setDownHistory] = useState<number[]>([]);
+  const [trialUsed, setTrialUsed] = useState(false);
   const identity = useRef<Identity>({ deviceId: '', secret: null, saveSecret });
   const wantConnected = useRef(false);
   const retries = useRef(0);
 
+  const notify = useCallback((msg: string, kind: ToastMsg['kind'] = 'info') => setToast({ id: Date.now(), msg, kind }), []);
   const log = useCallback((level: LogEntry['level'], msg: string) => setLogs((l) => [...l.slice(-199), { t: Date.now(), level, msg }]), []);
   const api = useMemo(() => (ready ? new Api(settings.apiUrl || API_URL, identity.current) : null), [ready, settings.apiUrl]);
 
@@ -71,13 +79,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const sv = await cached<Server[]>('servers'); if (sv?.length) { setServers(sv); setServerState(sv[0]); }
       const of = await cached<PlanOffer[]>('offers'); if (of) setOffers(of);
       setWhatsapp(await AsyncStorage.getItem('whatsapp'));
+      setTrialUsed((await AsyncStorage.getItem('trialUsed')) === '1');
       setReady(true);
     })();
   }, []);
 
   useEffect(() => {
-    const a = engine.onStatus((s) => { setStatus(s); log('info', `état : ${s}`); });
-    const b = engine.onStats(setStats);
+    const a = engine.onStatus((s) => {
+      setStatus(s); log('info', `état : ${s}`);
+      setConnectedAt(s === 'connected' ? Date.now() : null);
+      if (s === 'connected') setDownHistory([]);
+    });
+    const b = engine.onStats((st) => { setStats(st); setDownHistory((h) => [...h.slice(-29), st.downBps]); });
     return () => { a(); b(); };
   }, [engine, log]);
 
@@ -117,7 +130,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(id);
   }, [status, api, engine, guard, log]);
 
-  // ----- liens profonds : aurorevpn://activate?token=XXXX-XXXX-XXXX -----
+  // ----- liens profonds : nuru://activate?token=XXXX-XXXX-XXXX -----
   useEffect(() => {
     const handle = (url: string | null) => {
       if (!url) return;
@@ -151,12 +164,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!api) return;
     wantConnected.current = true; retries.current = 0;
     const order = [server, ...(settings.dnsFallback && modeOf(server) === 'fast' ? servers.filter((s) => modeOf(s) === 'dns') : [])];
+    let failure = '';
     for (const target of order) {
       try { log('info', `connexion à ${target.name}`); await connectOnce(target); if (target.id !== server.id) log('warn', t('home.fallbackUsed')); return; }
-      catch (e) { log('error', `${target.name} : ${(e as Error).message}`); if (e instanceof ApiError && (e.status === 402 || e.status === 403)) break; }
+      catch (e) { log('error', `${target.name} : ${(e as Error).message}`); failure = e instanceof ApiError && e.status === 402 ? t('err.noPlan') : e instanceof ApiError && e.offline ? t('net.offlineShort') : failure; if (e instanceof ApiError && (e.status === 402 || e.status === 403)) break; }
     }
     wantConnected.current = false; setStatus('error');
-  }, [status, api, server, servers, settings.dnsFallback, engine, connectOnce, log]);
+    notify(failure || t('err.connect'), 'error');
+  }, [status, api, server, servers, settings.dnsFallback, engine, connectOnce, log, notify]);
 
   // Reconnexion automatique si le tunnel tombe sans action de l'utilisateur (3 essais espacés).
   useEffect(() => {
@@ -173,9 +188,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     offers, whatsapp, version, settings, refreshAll,
     updateSettings: (p) => setSettings((s) => { const n = { ...s, ...p }; cache('settings', n); return n; }),
     pendingToken, clearPendingToken: () => setPendingToken(null),
-    toggle,
-    activate: async (token) => { const p = await guard(() => api!.activate(token)); setPlan(p); cache('plan', p); log('info', t('plan.activated')); refreshAll(); },
-    startTrial: async () => { const p = await guard(() => api!.trial()); setPlan(p); cache('plan', p); refreshAll(); },
+    toggle, toast, notify, connectedAt, downHistory, trialUsed,
+    activate: async (token) => { const p = await guard(() => api!.activate(token)); setPlan(p); cache('plan', p); log('info', t('plan.activated')); notify(t('plan.activated'), 'success'); refreshAll(); },
+    startTrial: async () => {
+      try { const p = await guard(() => api!.trial()); setPlan(p); cache('plan', p); refreshAll(); setTrialUsed(true); AsyncStorage.setItem('trialUsed', '1'); notify(t('plan.trialOk'), 'success'); }
+      catch (e) { if (e instanceof ApiError && e.status === 409) { setTrialUsed(true); AsyncStorage.setItem('trialUsed', '1'); } throw e; }
+    },
   };
   return <C.Provider value={value}>{children}</C.Provider>;
 }

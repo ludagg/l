@@ -1,6 +1,15 @@
 type Dict = Record<string, string>;
 
 const fr: Dict = {
+  'a11y.connect': 'Activer le VPN', 'a11y.disconnect': 'Couper le VPN',
+  'home.since': 'Connecté depuis', 'home.change': 'Changer', 'home.expiresIn': 'Expire dans', 'home.days': 'j', 'home.noExpiry': 'Aucune échéance',
+  'home.fast': 'Rapide', 'home.backup': 'Secours', 'home.tip': 'Mode Secours : lent, mais peut fonctionner même à 0 Mo.',
+  'err.connect': 'Connexion impossible. Réessayez.', 'net.offlineShort': 'Pas de réseau : impossible de joindre le serveur.',
+  'plan.trialOk': 'Essai activé', 'plan.copied': 'Identifiant copié', 'plan.perGb': 'le Go', 'plan.best': 'Meilleur prix', 'plan.daysLeft': 'jour(s) restant(s)', 'plan.activateTitle': 'Vous avez un jeton ?',
+  'plan.orderTitle': 'Commander par WhatsApp', 'plan.copy': 'Copier',
+  'servers.fastTitle': 'Rapide', 'servers.dnsTitle': 'Secours', 'servers.fastSub': 'Plein débit. Nécessite un forfait actif.', 'servers.dnsSub': 'Très lent, mais passe même quand tout est bloqué.', 'servers.emptyTitle': 'Aucun serveur', 'servers.current': 'Actuel',
+  'settings.conn': 'Connexion', 'settings.killSub': 'Coupe internet si le VPN tombe', 'settings.reconnectSub': 'Se reconnecte seul après une coupure', 'settings.quicSub': 'Force HTTP/2 : utile sur certains réseaux', 'settings.dnsSub': 'Bascule sur le mode Secours si le rapide échoue',
+  'settings.advanced': 'Avancé', 'settings.support': 'Aide et contact', 'settings.show': 'Afficher', 'settings.hide': 'Masquer', 'settings.noContact': 'Contact indisponible',
   'tab.home': 'Tunnel', 'tab.servers': 'Serveurs', 'tab.plan': 'Forfait', 'tab.settings': 'Réglages',
   'status.disconnected': 'Non protégé', 'status.connecting': 'Connexion…', 'status.connected': 'Protégé', 'status.disconnecting': 'Déconnexion…', 'status.error': 'Erreur',
   'home.tapOn': 'Touchez pour vous connecter', 'home.tapOff': 'Touchez pour vous déconnecter',
@@ -31,6 +40,15 @@ const fr: Dict = {
 };
 
 const en: Dict = {
+  'a11y.connect': 'Turn VPN on', 'a11y.disconnect': 'Turn VPN off',
+  'home.since': 'Connected for', 'home.change': 'Change', 'home.expiresIn': 'Expires in', 'home.days': 'd', 'home.noExpiry': 'No expiry',
+  'home.fast': 'Fast', 'home.backup': 'Backup', 'home.tip': 'Backup mode: slow, but may work even at 0 MB.',
+  'err.connect': 'Could not connect. Try again.', 'net.offlineShort': 'No network: cannot reach the server.',
+  'plan.trialOk': 'Trial activated', 'plan.copied': 'ID copied', 'plan.perGb': 'per GB', 'plan.best': 'Best value', 'plan.daysLeft': 'day(s) left', 'plan.activateTitle': 'Have a token?',
+  'plan.orderTitle': 'Order on WhatsApp', 'plan.copy': 'Copy',
+  'servers.fastTitle': 'Fast', 'servers.dnsTitle': 'Backup', 'servers.fastSub': 'Full speed. Needs an active plan.', 'servers.dnsSub': 'Very slow, but works even when everything is blocked.', 'servers.emptyTitle': 'No server', 'servers.current': 'Current',
+  'settings.conn': 'Connection', 'settings.killSub': 'Cuts internet if the VPN drops', 'settings.reconnectSub': 'Reconnects by itself after a drop', 'settings.quicSub': 'Forces HTTP/2: helps on some networks', 'settings.dnsSub': 'Switches to Backup mode if Fast fails',
+  'settings.advanced': 'Advanced', 'settings.support': 'Help & contact', 'settings.show': 'Show', 'settings.hide': 'Hide', 'settings.noContact': 'Contact unavailable',
   'tab.home': 'Tunnel', 'tab.servers': 'Servers', 'tab.plan': 'Plan', 'tab.settings': 'Settings',
   'status.disconnected': 'Not protected', 'status.connecting': 'Connecting…', 'status.connected': 'Protected', 'status.disconnecting': 'Disconnecting…', 'status.error': 'Error',
   'home.tapOn': 'Tap to connect', 'home.tapOff': 'Tap to disconnect',

@@ -1,13 +1,32 @@
 {
   "expo": {
-    "name": "Aurore VPN",
+    "name": "Nuru",
     "slug": "vpn-app",
-    "scheme": "aurorevpn",
+    "scheme": "nuru",
     "version": "0.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "android": { "package": "com.example.aurorevpn", "versionCode": 2 },
-    "web": { "bundler": "metro" },
-    "extra": { "apiUrl": "http://localhost:8080" }
+    "android": {
+      "package": "com.example.nuru",
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0a0919"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "apiUrl": "http://localhost:8080"
+    },
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#0a0919",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0a0919"
+    }
   }
 }

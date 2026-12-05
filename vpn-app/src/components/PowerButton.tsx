@@ -1,34 +1,63 @@
-import React from 'react';
-import { Pressable, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path } from 'react-native-svg';
+import * as Haptics from 'expo-haptics';
 import { c } from '../theme';
 import { VpnStatus } from '../core/types';
+import Icon from './Icon';
+import { t } from '../i18n';
 
-const SIZE = 188;
-const Icon = ({ size, color }: { size: number; color: string }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-    <Path d="M12 3v8" /><Path d="M6.3 6.8a8 8 0 1 0 11.4 0" />
-  </Svg>
-);
+const native = Platform.OS !== 'web';
 
+/** Bouton principal : anneaux animés (pulsation en connexion, respiration quand protégé). */
 export default function PowerButton({ status, onPress }: { status: VpnStatus; onPress: () => void }) {
+  const { height } = useWindowDimensions();
+  const SIZE = height < 700 ? 140 : 184, BOX = SIZE + 92; // réduit sur les petits écrans
   const on = status === 'connected';
   const busy = status === 'connecting' || status === 'disconnecting';
+  const pulse = useRef(new Animated.Value(0)).current;
+  const press = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    pulse.setValue(0);
+    if (!on && !busy) return;
+    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: busy ? 1100 : 2800, easing: Easing.out(Easing.quad), useNativeDriver: native }));
+    loop.start();
+    return () => loop.stop();
+  }, [on, busy, pulse]);
+
+  const ring = (delay: number) => {
+    const p = Animated.modulo(Animated.add(pulse, delay), 1);
+    return { opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }), transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [1, 1.48] }) }] };
+  };
+  const tint = status === 'error' ? c.err : on ? c.cyan : busy ? c.violetLight : 'rgba(255,255,255,0.4)';
+
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={on ? 'Couper le VPN' : 'Activer le VPN'} style={{ width: SIZE + 60, height: SIZE + 60, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ position: 'absolute', width: SIZE + 60, height: SIZE + 60, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.03)' }} />
-      <View style={{ position: 'absolute', width: SIZE + 28, height: SIZE + 28, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.04)' }} />
-      {on ? (
-        <LinearGradient colors={[c.violetLight, c.cyan]} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }}
-          style={{ width: SIZE, height: SIZE, borderRadius: SIZE, alignItems: 'center', justifyContent: 'center', shadowColor: c.cyan, shadowOpacity: 0.7, shadowRadius: 30, elevation: 14 }}>
-          <Icon size={64} color="#fff" />
-        </LinearGradient>
-      ) : (
-        <View style={{ width: SIZE, height: SIZE, borderRadius: SIZE, alignItems: 'center', justifyContent: 'center', backgroundColor: c.glass, borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)', opacity: busy ? 0.6 : 1 }}>
-          <Icon size={64} color="rgba(255,255,255,0.85)" />
-        </View>
-      )}
-    </Pressable>
+    <View style={{ width: BOX, height: BOX, alignItems: 'center', justifyContent: 'center' }}>
+      {(on || busy) && [0, 0.5].map((d) => (
+        <Animated.View key={d} pointerEvents="none" style={[{ position: 'absolute', width: SIZE, height: SIZE, borderRadius: SIZE, borderWidth: 2, borderColor: on ? c.cyan : c.violetLight }, ring(d)]} />
+      ))}
+      <View pointerEvents="none" style={{ position: 'absolute', width: SIZE + 56, height: SIZE + 56, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.03)' }} />
+      <View pointerEvents="none" style={{ position: 'absolute', width: SIZE + 26, height: SIZE + 26, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.045)' }} />
+      <Animated.View style={{ transform: [{ scale: press }] }}>
+        <Pressable
+          onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); onPress(); }}
+          onPressIn={() => Animated.spring(press, { toValue: 0.95, useNativeDriver: native }).start()}
+          onPressOut={() => Animated.spring(press, { toValue: 1, useNativeDriver: native }).start()}
+          accessibilityRole="button" accessibilityLabel={on ? t('a11y.disconnect') : t('a11y.connect')} accessibilityState={{ busy }}
+        >
+          {on ? (
+            <LinearGradient colors={[c.violetLight, c.cyan]} start={{ x: 0.15, y: 0 }} end={{ x: 0.85, y: 1 }}
+              style={{ width: SIZE, height: SIZE, borderRadius: SIZE, alignItems: 'center', justifyContent: 'center', shadowColor: c.cyan, shadowOpacity: 0.65, shadowRadius: 32, elevation: 16 }}>
+              <Icon name="power" size={SIZE * 0.35} color="#fff" stroke={2.2} />
+            </LinearGradient>
+          ) : (
+            <View style={{ width: SIZE, height: SIZE, borderRadius: SIZE, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1.5, borderColor: tint }}>
+              <Icon name="power" size={SIZE * 0.35} color={status === 'error' ? c.err : busy ? c.violetLight : 'rgba(255,255,255,0.88)'} stroke={2.2} />
+            </View>
+          )}
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
