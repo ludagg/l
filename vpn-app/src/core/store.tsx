@@ -9,7 +9,7 @@ import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from
 import { FALLBACK_SERVERS, fallbackOrder, modeOf } from './servers';
 import { t } from '../i18n';
 export type TabKey = 'home' | 'servers' | 'plan' | 'settings';
-import { ConnectConfig, LogEntry, Mode, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
+import { AccountDevices, ConnectConfig, LogEntry, Mode, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
 
 
 const DEFAULTS: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '' };
@@ -29,6 +29,7 @@ interface Ctx {
   settings: Settings; updateSettings(p: Partial<Settings>): void;
   pendingToken: string | null; clearPendingToken(): void;
   toggle(): Promise<void>; activate(token: string): Promise<void>; startTrial(): Promise<void>;
+  accountDevices(): Promise<AccountDevices>; linkCode(): Promise<{ code: string; expiresAt: string }>; joinPlan(code: string): Promise<void>; removeDevice(ref: string): Promise<void>; leavePlan(): Promise<void>;
   refreshAll(): Promise<void>;
 }
 const C = createContext<Ctx>(null as any);
@@ -189,6 +190,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateSettings: (p) => setSettings((s) => { const n = { ...s, ...p }; cache('settings', n); return n; }),
     pendingToken, clearPendingToken: () => setPendingToken(null),
     toggle, toast, notify, connectedAt, downHistory, trialUsed,
+    accountDevices: () => guard(() => api!.devices()),
+    linkCode: () => guard(() => api!.linkCode()),
+    joinPlan: async (code) => { const p = await guard(() => api!.join(code)); setPlan(p); cache('plan', p); notify(t('devices.joined'), 'success'); refreshAll(); },
+    removeDevice: async (ref) => { await guard(() => api!.removeDevice(ref)); notify(t('devices.removed'), 'success'); refreshAll(); },
+    leavePlan: async () => { await guard(() => api!.leave()); wantConnected.current = false; await engine.disconnect().catch(() => {}); notify(t('devices.left'), 'success'); refreshAll(); },
     activate: async (token) => { const p = await guard(() => api!.activate(token)); setPlan(p); cache('plan', p); log('info', t('plan.activated')); notify(t('plan.activated'), 'success'); refreshAll(); },
     startTrial: async () => {
       try { const p = await guard(() => api!.trial()); setPlan(p); cache('plan', p); refreshAll(); setTrialUsed(true); AsyncStorage.setItem('trialUsed', '1'); notify(t('plan.trialOk'), 'success'); }

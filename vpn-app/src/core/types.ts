@@ -17,8 +17,14 @@ export interface Server {
 export interface Credentials { name: string; uuid: string; password: string }
 export interface ConnectConfig { server: Server; credentials: Credentials }
 
-export interface Plan { active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null }
-export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string }
+export interface Plan {
+  active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null;
+  /** Appareils rattachés / maximum, et rôle de cet appareil (absents d'un forfait mis en cache avant cette fonction). */
+  devices?: { used: number; max: number }; role?: 'owner' | 'member';
+}
+export interface AccountDevice { ref: string; owner: boolean; you: boolean; since: string }
+export interface AccountDevices { devices: AccountDevice[]; used: number; max: number; canManage: boolean }
+export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string; max_devices?: number }
 export interface VersionInfo { latest: string | null; min: string | null; downloadUrl: string | null; forceUpdate: boolean; updateAvailable: boolean }
 
 export interface TrafficStats { upBps: number; downBps: number; upBytes: number; downBytes: number }

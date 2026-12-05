@@ -79,6 +79,13 @@ export function openDb(path: string): DatabaseSync {
       kind TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS events_idx ON events(kind, key, at);
+    -- Codes d'appairage : le propriétaire d'un forfait y rattache d'autres appareils (limite : max_devices)
+    CREATE TABLE IF NOT EXISTS links (
+      hash       TEXT PRIMARY KEY,
+      owner_id   TEXT NOT NULL REFERENCES devices(id),
+      expires_at INTEGER NOT NULL,
+      used_by    TEXT REFERENCES devices(id)
+    );
   `);
   // Migration : anciennes bases dont la contrainte de protocole ignore « vless-ws » (mode Discret).
   const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE name='servers'").get() as { sql: string } | undefined)?.sql ?? '';
@@ -93,6 +100,11 @@ export function openDb(path: string): DatabaseSync {
   addColumn(db, 'payments', 'note', 'TEXT');
   addColumn(db, 'devices', 'secret', 'TEXT');
   addColumn(db, 'devices', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'devices', 'owner_id', 'TEXT REFERENCES devices(id)');    // NULL = propriétaire de son forfait
+  addColumn(db, 'devices', 'max_devices', 'INTEGER NOT NULL DEFAULT 1');  // appareils permis sur ce forfait, propriétaire inclus
+  addColumn(db, 'devices', 'joined_at', 'INTEGER');
+  addColumn(db, 'tokens', 'max_devices', 'INTEGER NOT NULL DEFAULT 1');
+  addColumn(db, 'plans', 'max_devices', 'INTEGER NOT NULL DEFAULT 1');
   addColumn(db, 'tokens', 'reseller_id', 'INTEGER REFERENCES resellers(id)');
   return db;
 }

@@ -10,7 +10,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:#0b0a1f;padding:10px;bo
 <section><h2>Clé admin</h2><div class="row"><input id="key" type="password" placeholder="ADMIN_KEY" size="40"><button onclick="stats()">Connexion</button></div></section>
 <section><h2>Statistiques</h2><pre id="stats">—</pre></section>
 <section><h2>Créer des jetons</h2><div class="row"><input id="n" type="number" value="10" min="1" max="500" style="width:80px"><input id="gb" type="number" value="50" style="width:80px"> Go
-<input id="days" type="number" value="30" style="width:80px"> jours <input id="note" placeholder="note (revendeur…)"><button onclick="mint()">Générer</button></div><pre id="codes"></pre></section>
+<input id="days" type="number" value="30" style="width:80px"> jours <input id="dev" type="number" value="1" min="1" max="10" style="width:60px" title="appareils"> appareil(s) <input id="note" placeholder="note (revendeur…)"><button onclick="mint()">Générer</button></div><pre id="codes"></pre></section>
 <section><h2>Jetons</h2><div class="row"><select id="st"><option value="">tous</option><option>unused</option><option>used</option><option>revoked</option></select><button onclick="list('tokens?status='+st.value)">Lister</button>
 <button onclick="list('devices')">Appareils</button><button onclick="list('servers')">Serveurs</button><button onclick="list('plans')">Forfaits</button></div><pre id="list"></pre></section>
 <section><h2>Vente WhatsApp : créditer un appareil</h2><div class="row"><input id="cid" placeholder="ID appareil (collé depuis WhatsApp)" size="40"><input id="cplan" placeholder="id du forfait (ex. p50)" size="18"><button onclick="act('devices/credit',{id:cid.value,planId:cplan.value})">Créditer</button></div>
@@ -21,7 +21,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:#0b0a1f;padding:10px;bo
 const $=id=>document.getElementById(id);
 async function api(p,o={}){const r=await fetch('/admin/'+p,{...o,headers:{authorization:'Bearer '+$('key').value,'content-type':'application/json'}});return r.json()}
 async function stats(){$('stats').textContent=JSON.stringify(await api('stats'),null,2)}
-async function mint(){const r=await api('tokens',{method:'POST',body:JSON.stringify({count:+$('n').value,gb:+$('gb').value,days:+$('days').value,note:$('note').value})});$('codes').textContent=r.codes?r.codes.join('\\n'):JSON.stringify(r)}
+async function mint(){const r=await api('tokens',{method:'POST',body:JSON.stringify({count:+$('n').value,gb:+$('gb').value,days:+$('days').value,devices:+$('dev').value,note:$('note').value})});$('codes').textContent=r.codes?r.codes.join('\\n'):JSON.stringify(r)}
 async function list(p){$('list').textContent=JSON.stringify(await api(p),null,2)}
 async function act(p,b){$('res').textContent=JSON.stringify(await api(p,{method:'POST',body:JSON.stringify(b)}))}
 </script></html>`;

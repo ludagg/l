@@ -6,9 +6,13 @@ const DAY = 86_400_000;
 // Alphabet sans caractères ambigus (0/O, 1/I/L)
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-export interface Plan { active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null }
+export interface Plan {
+  active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null;
+  /** Appareils rattachés au forfait (propriétaire inclus) / maximum autorisé ; rôle de CET appareil. */
+  devices: { used: number; max: number }; role: 'owner' | 'member';
+}
 export interface ServerRow { id: string; name: string; protocol: 'vless-reality' | 'vless-ws' | 'dnstt'; host: string; port: number; params: Record<string, string>; weight: number; active: number }
-export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string }
+export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string; max_devices: number }
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -19,12 +23,20 @@ export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex'
 export const hashCode = (code: string) => sha256(normalizeCode(code));
 export const isDeviceId = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(s);
 
+/** Code d'appairage court (8 caractères, valable 15 minutes, un seul usage). */
+export function generateLinkCode(): string {
+  const part = () => Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+  return `${part()}-${part()}`;
+}
+const LINK_TTL = 15 * 60_000;
+export const MAX_DEVICES_LIMIT = 10;
+
 export function generateCode(): string {
   const part = () => Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
   return `${part()}-${part()}-${part()}`; // ~59 bits d'entropie
 }
 
-interface DeviceRow { id: string; total_bytes: number; used_bytes: number; expires_at: number | null; trial_used: number; secret: string | null; blocked: number }
+interface DeviceRow { id: string; total_bytes: number; used_bytes: number; expires_at: number | null; created_at: number; trial_used: number; secret: string | null; blocked: number; owner_id: string | null; max_devices: number; joined_at: number | null }
 
 export class Service {
   constructor(private db: DatabaseSync, private now: () => number = Date.now) {}
@@ -67,37 +79,113 @@ export class Service {
     return { secret };
   }
 
-  private toPlan(d: Pick<DeviceRow, 'total_bytes' | 'used_bytes' | 'expires_at'>): Plan {
-    const live = d.expires_at !== null && d.expires_at > this.now() && d.used_bytes < d.total_bytes;
+  /** Ligne qui porte le forfait : l'appareil lui-même, ou son propriétaire s'il est rattaché. */
+  private account(dev: DeviceRow): DeviceRow {
+    if (!dev.owner_id) return dev;
+    return this.getDevice(dev.owner_id) ?? dev;
+  }
+  private memberCount(ownerId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) n FROM devices WHERE owner_id=?').get(ownerId) as { n: number }).n + 1;
+  }
+  private isLive(d: Pick<DeviceRow, 'total_bytes' | 'used_bytes' | 'expires_at'>) {
+    return d.expires_at !== null && d.expires_at > this.now() && d.used_bytes < d.total_bytes;
+  }
+
+  private toPlan(dev: DeviceRow): Plan {
+    const d = this.account(dev);
     return {
-      active: live,
+      active: this.isLive(d) && !d.blocked,
       totalBytes: d.total_bytes,
       usedBytes: Math.min(d.used_bytes, d.total_bytes),
       expiresAt: d.expires_at ? new Date(d.expires_at).toISOString() : null,
+      devices: { used: this.memberCount(d.id), max: d.max_devices },
+      role: dev.owner_id ? 'member' : 'owner',
     };
   }
 
   accessState(deviceId: string): Plan { return this.toPlan(this.mustDevice(deviceId)); }
 
-  private grant(dev: DeviceRow, bytes: number, durationMs: number): Plan {
+  private grant(dev: DeviceRow, bytes: number, durationMs: number, maxDevices = 1): Plan {
+    if (dev.owner_id) throw new HttpError(409, 'Cet appareil est rattaché au forfait d\'un autre appareil : quittez-le d\'abord');
     const now = this.now();
-    const alive = dev.expires_at !== null && dev.expires_at > now && dev.used_bytes < dev.total_bytes;
+    const alive = this.isLive(dev);
     // Forfait encore actif : on cumule. Sinon on repart de zéro.
     const total = (alive ? dev.total_bytes - dev.used_bytes : 0) + bytes;
     const expires = (alive ? dev.expires_at! : now) + durationMs;
-    this.db.prepare('UPDATE devices SET total_bytes=?, used_bytes=0, expires_at=? WHERE id=?').run(total, expires, dev.id);
-    return this.toPlan({ total_bytes: total, used_bytes: 0, expires_at: expires });
+    const max = Math.max(dev.max_devices, Math.min(maxDevices, MAX_DEVICES_LIMIT));
+    this.db.prepare('UPDATE devices SET total_bytes=?, used_bytes=0, expires_at=?, max_devices=? WHERE id=?').run(total, expires, max, dev.id);
+    return this.toPlan(this.getDevice(dev.id)!);
+  }
+
+  // ---------- appareils d'un forfait ----------
+  private ref(ownerId: string, deviceId: string) { return sha256(`${ownerId}:${deviceId}`).slice(0, 10); }
+
+  /** Appareils rattachés au même forfait (le propriétaire en premier). `ref` est opaque : jamais l'identifiant réel. */
+  listAccountDevices(deviceId: string) {
+    const dev = this.mustDevice(deviceId); const owner = this.account(dev);
+    const rows = this.db.prepare('SELECT id, joined_at, created_at FROM devices WHERE owner_id=? ORDER BY joined_at').all(owner.id) as { id: string; joined_at: number | null; created_at: number }[];
+    const all = [{ id: owner.id, since: owner.created_at, owner: true }, ...rows.map((r) => ({ id: r.id, since: r.joined_at ?? r.created_at, owner: false }))];
+    return { devices: all.map((d) => ({ ref: this.ref(owner.id, d.id), owner: d.owner, you: d.id === deviceId, since: new Date(d.since).toISOString() })),
+      used: all.length, max: owner.max_devices, canManage: !dev.owner_id };
+  }
+
+  /** Le propriétaire crée un code à saisir sur l'autre appareil. Refusé si la limite est déjà atteinte. */
+  createLinkCode(deviceId: string): { code: string; expiresAt: string } {
+    return this.tx(() => {
+      const dev = this.mustDevice(deviceId);
+      if (dev.owner_id) throw new HttpError(403, 'Seul l\'appareil propriétaire du forfait peut ajouter des appareils');
+      if (!this.isLive(dev)) throw new HttpError(402, 'Aucun forfait actif');
+      if (this.memberCount(dev.id) >= dev.max_devices) throw new HttpError(409, `Limite atteinte : ${dev.max_devices} appareil(s) pour ce forfait`);
+      this.db.prepare('DELETE FROM links WHERE owner_id=? AND used_by IS NULL').run(dev.id);   // un seul code en attente
+      const code = generateLinkCode(); const exp = this.now() + LINK_TTL;
+      this.db.prepare('INSERT INTO links (hash, owner_id, expires_at) VALUES (?,?,?)').run(hashCode(code), dev.id, exp);
+      return { code, expiresAt: new Date(exp).toISOString() };
+    });
+  }
+
+  /** Rattache cet appareil au forfait de celui qui a créé le code. */
+  joinWithCode(deviceId: string, code: string): Plan {
+    return this.tx(() => {
+      const dev = this.mustDevice(deviceId);
+      if (dev.owner_id) throw new HttpError(409, 'Cet appareil est déjà rattaché à un forfait');
+      if (this.isLive(dev)) throw new HttpError(409, 'Cet appareil a déjà un forfait actif : il ne peut pas en rejoindre un autre');
+      const link = this.db.prepare('SELECT owner_id FROM links WHERE hash=? AND used_by IS NULL AND expires_at>?').get(hashCode(code), this.now()) as { owner_id: string } | undefined;
+      if (!link) throw new HttpError(400, 'Code invalide ou expiré');
+      const owner = this.getDevice(link.owner_id);
+      if (!owner || owner.owner_id || !this.isLive(owner)) throw new HttpError(402, 'Le forfait de ce code n\'est plus actif');
+      if (this.memberCount(owner.id) >= owner.max_devices) throw new HttpError(409, `Limite atteinte : ${owner.max_devices} appareil(s) pour ce forfait`);
+      this.db.prepare('UPDATE links SET used_by=? WHERE hash=?').run(deviceId, hashCode(code));
+      this.db.prepare('UPDATE devices SET owner_id=?, joined_at=?, total_bytes=0, used_bytes=0, expires_at=NULL WHERE id=?').run(owner.id, this.now(), deviceId);
+      return this.toPlan(this.getDevice(deviceId)!);
+    });
+  }
+
+  /** Un appareil quitte le forfait (lui-même), ou le propriétaire en retire un (par `ref`). Le tunnel est coupé à la prochaine synchro. */
+  removeDevice(callerId: string, ref?: string): void {
+    this.tx(() => {
+      const caller = this.mustDevice(callerId);
+      let targetId = callerId;
+      if (ref) {
+        if (caller.owner_id) throw new HttpError(403, 'Seul le propriétaire peut retirer un appareil');
+        const rows = this.db.prepare('SELECT id FROM devices WHERE owner_id=?').all(caller.id) as { id: string }[];
+        const hit = rows.find((r) => this.ref(caller.id, r.id) === ref);
+        if (!hit) throw new HttpError(404, 'Appareil introuvable');
+        targetId = hit.id;
+      } else if (!caller.owner_id) throw new HttpError(409, 'Le propriétaire ne peut pas quitter son propre forfait');
+      this.db.prepare('UPDATE devices SET owner_id=NULL, joined_at=NULL WHERE id=?').run(targetId);
+    });
   }
 
   // ---------- jetons ----------
-  createTokens(count: number, gb: number, days: number, note?: string, resellerId?: number): string[] {
+  createTokens(count: number, gb: number, days: number, note?: string, resellerId?: number, maxDevices = 1): string[] {
+    if (!Number.isInteger(maxDevices) || maxDevices < 1 || maxDevices > MAX_DEVICES_LIMIT) throw new HttpError(400, `appareils : 1 à ${MAX_DEVICES_LIMIT}`);
     const bytes = Math.round(gb * GB);
     const codes: string[] = [];
     this.tx(() => {
-      const ins = this.db.prepare('INSERT INTO tokens (hash, hint, bytes, days, note, created_at, reseller_id) VALUES (?,?,?,?,?,?,?)');
+      const ins = this.db.prepare('INSERT INTO tokens (hash, hint, bytes, days, note, created_at, reseller_id, max_devices) VALUES (?,?,?,?,?,?,?,?)');
       for (let i = 0; i < count; i++) {
         const code = generateCode();
-        ins.run(hashCode(code), code.slice(-4), bytes, days, note ?? null, this.now(), resellerId ?? null);
+        ins.run(hashCode(code), code.slice(-4), bytes, days, note ?? null, this.now(), resellerId ?? null, maxDevices);
         codes.push(code);
       }
     });
@@ -108,10 +196,10 @@ export class Service {
     return this.tx(() => {
       const dev = this.mustDevice(deviceId);
       const claimed = this.db.prepare(
-        "UPDATE tokens SET status='used', device_id=?, redeemed_at=? WHERE hash=? AND status='unused' RETURNING bytes, days",
-      ).get(deviceId, this.now(), hashCode(code)) as { bytes: number; days: number } | undefined;
+        "UPDATE tokens SET status='used', device_id=?, redeemed_at=? WHERE hash=? AND status='unused' RETURNING bytes, days, max_devices",
+      ).get(deviceId, this.now(), hashCode(code)) as { bytes: number; days: number; max_devices: number } | undefined;
       if (!claimed) throw new HttpError(400, 'Jeton invalide ou déjà utilisé');
-      return this.grant(dev, claimed.bytes, claimed.days * DAY);
+      return this.grant(dev, claimed.bytes, claimed.days * DAY, claimed.max_devices);
     });
   }
 
@@ -138,12 +226,14 @@ export class Service {
 
   // ---------- catalogue ----------
   listPlans(): PlanOffer[] {
-    return this.db.prepare('SELECT id,name,bytes,days,price,currency FROM plans WHERE active=1 ORDER BY price').all() as unknown as PlanOffer[];
+    return this.db.prepare('SELECT id,name,bytes,days,price,currency,max_devices FROM plans WHERE active=1 ORDER BY price').all() as unknown as PlanOffer[];
   }
-  upsertPlan(p: { id: string; name: string; gb: number; days: number; price: number; currency?: string; active?: boolean }) {
-    this.db.prepare(`INSERT INTO plans (id,name,bytes,days,price,currency,active) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET name=excluded.name, bytes=excluded.bytes, days=excluded.days, price=excluded.price, currency=excluded.currency, active=excluded.active`)
-      .run(p.id, p.name, Math.round(p.gb * GB), p.days, p.price, p.currency ?? 'XAF', p.active === false ? 0 : 1);
+  upsertPlan(p: { id: string; name: string; gb: number; days: number; price: number; currency?: string; active?: boolean; maxDevices?: number }) {
+    const md = p.maxDevices ?? 1;
+    if (!Number.isInteger(md) || md < 1 || md > MAX_DEVICES_LIMIT) throw new HttpError(400, `appareils : 1 à ${MAX_DEVICES_LIMIT}`);
+    this.db.prepare(`INSERT INTO plans (id,name,bytes,days,price,currency,active,max_devices) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name, bytes=excluded.bytes, days=excluded.days, price=excluded.price, currency=excluded.currency, active=excluded.active, max_devices=excluded.max_devices`)
+      .run(p.id, p.name, Math.round(p.gb * GB), p.days, p.price, p.currency ?? 'XAF', p.active === false ? 0 : 1, md);
   }
 
   // ---------- serveurs ----------
@@ -177,15 +267,18 @@ export class Service {
   // ---------- intégration serveur VPN (clé interne) ----------
   /** Utilisateurs autorisés : appareils avec forfait actif ayant déjà demandé une config. */
   singboxUsers() {
+    // Un appareil rattaché hérite du forfait (quota, durée, blocage) de son propriétaire.
     return this.db.prepare(`SELECT c.name, c.uuid, c.password FROM device_creds c JOIN devices d ON d.id=c.device_id
-      WHERE d.blocked=0 AND d.expires_at > ? AND d.used_bytes < d.total_bytes ORDER BY c.name`).all(this.now()) as { name: string; uuid: string; password: string }[];
+      JOIN devices o ON o.id = COALESCE(d.owner_id, d.id)
+      WHERE d.blocked=0 AND o.blocked=0 AND o.expires_at > ? AND o.used_bytes < o.total_bytes ORDER BY c.name`).all(this.now()) as { name: string; uuid: string; password: string }[];
   }
   /** Consommation mesurée côté serveur : deltas en octets par utilisateur. */
   applyUsage(usage: { name: string; bytes: number }[]): number {
     let n = 0;
     this.tx(() => {
+      // Le décompte s'ajoute au forfait du propriétaire, quel que soit l'appareil du groupe qui consomme.
       const upd = this.db.prepare(`UPDATE devices SET used_bytes = MIN(used_bytes + ?, total_bytes)
-        WHERE id = (SELECT device_id FROM device_creds WHERE name = ?)`);
+        WHERE id = (SELECT COALESCE(d.owner_id, d.id) FROM device_creds c JOIN devices d ON d.id=c.device_id WHERE c.name = ?)`);
       for (const u of usage) {
         if (!Number.isFinite(u.bytes) || u.bytes < 0 || u.bytes > 1000 * GB) continue;
         n += Number(upd.run(Math.round(u.bytes), u.name).changes);
@@ -204,7 +297,7 @@ export class Service {
       const ref = 'MAN-' + randomBytes(6).toString('base64url');
       this.db.prepare("INSERT INTO payments (ref,device_id,plan_id,amount,status,created_at,paid_at,note) VALUES (?,?,?,?, 'paid', ?, ?, ?)")
         .run(ref, deviceId, planId, offer.price, this.now(), this.now(), note ?? 'whatsapp');
-      return { plan: this.grant(dev, offer.bytes, offer.days * DAY), ref };
+      return { plan: this.grant(dev, offer.bytes, offer.days * DAY, offer.max_devices), ref };
     });
   }
 
@@ -223,14 +316,14 @@ export class Service {
     const where: string[] = []; const args: (string | number)[] = [];
     if (opts.status) { where.push('status=?'); args.push(opts.status); }
     if (opts.resellerId !== undefined) { where.push('reseller_id=?'); args.push(opts.resellerId); }
-    return this.db.prepare(`SELECT hint, bytes, days, note, status, device_id, reseller_id, created_at, redeemed_at FROM tokens
+    return this.db.prepare(`SELECT hint, bytes, days, note, max_devices, status, device_id, reseller_id, created_at, redeemed_at FROM tokens
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 500`).all(...args);
   }
   revokeToken(code: string): boolean {
     return this.db.prepare("UPDATE tokens SET status='revoked' WHERE hash=? AND status='unused'").run(hashCode(code)).changes > 0;
   }
   listDevices() {
-    return this.db.prepare('SELECT id, created_at, total_bytes, used_bytes, expires_at, trial_used, blocked FROM devices ORDER BY created_at DESC LIMIT 500').all();
+    return this.db.prepare('SELECT id, created_at, total_bytes, used_bytes, expires_at, trial_used, blocked, owner_id, max_devices FROM devices ORDER BY created_at DESC LIMIT 500').all();
   }
   setBlocked(id: string, blocked: boolean): boolean {
     return this.db.prepare('UPDATE devices SET blocked=? WHERE id=?').run(blocked ? 1 : 0, id).changes > 0;

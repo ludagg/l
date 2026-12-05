@@ -178,3 +178,67 @@ test('limite de débit par appareil : 120 requêtes par minute', async () => {
   t += 61_000;                                     // la fenêtre se vide
   assert.equal((await d.call('GET', '/mobile/access-state')).statusCode, 200);
 });
+
+test('limite d\'appareils par forfait : codes d\'appairage, quota partagé, retrait', async () => {
+  const app = setup();
+  const own = await device(app, 'device-owner001'), b = await device(app, 'device-second02'), c = await device(app, 'device-third003');
+  // forfait à 2 appareils (jeton avec devices: 2)
+  const code = (await app.inject({ method: 'POST', url: '/admin/tokens', headers: admin, payload: { gb: 1, days: 30, devices: 2 } })).json().codes[0];
+  // sans forfait : pas de code d'appairage
+  assert.equal((await own.call('POST', '/mobile/devices/link-code', {})).statusCode, 402);
+  assert.equal((await own.call('POST', '/provision/activatePlan', { token: code })).json().devices.max, 2);
+
+  const link = (await own.call('POST', '/mobile/devices/link-code', {})).json().code;
+  assert.equal((await c.call('POST', '/mobile/devices/join', { code: 'AAAA-BBBB' })).statusCode, 400);
+  const joined = (await b.call('POST', '/mobile/devices/join', { code: link })).json();
+  assert.equal(joined.active, true); assert.equal(joined.role, 'member'); assert.equal(joined.devices.used, 2);
+  assert.equal((await c.call('POST', '/mobile/devices/join', { code: link })).statusCode, 400);   // code à usage unique
+
+  // limite atteinte : plus de code, et un 3e appareil ne peut pas rejoindre
+  assert.equal((await own.call('POST', '/mobile/devices/link-code', {})).statusCode, 409);
+  assert.equal((await b.call('POST', '/mobile/devices/link-code', {})).statusCode, 403);          // un membre ne peut pas inviter
+
+  // les deux appareils ont leurs identifiants de tunnel ; le trafic de l'un consomme le quota commun
+  await app.inject({ method: 'POST', url: '/admin/servers', headers: admin, payload: { id: 'main', name: 'P', protocol: 'vless-reality', host: 'v.test', port: 443, params: {} } });
+  const ca = (await own.call('POST', '/mobile/connect', { serverId: 'main' })).json().credentials;
+  const cb = (await b.call('POST', '/mobile/connect', { serverId: 'main' })).json().credentials;
+  assert.notEqual(ca.uuid, cb.uuid);
+  const ih = { authorization: `Bearer ${INT}` };
+  assert.equal((await app.inject({ method: 'GET', url: '/internal/singbox-users', headers: ih })).json().users.length, 2);
+  await app.inject({ method: 'POST', url: '/internal/usage', headers: ih, payload: { usage: [{ name: cb.name, bytes: 400 }, { name: ca.name, bytes: 100 }] } });
+  assert.equal((await state(own)).usedBytes, 500); assert.equal((await state(b)).usedBytes, 500);
+
+  // le propriétaire retire le membre : il perd le forfait et sort de sing-box
+  const list = (await own.call('GET', '/mobile/devices')).json();
+  assert.equal(list.devices.length, 2); assert.equal(list.canManage, true);
+  const member = list.devices.find((d: any) => !d.owner);
+  assert.equal((await b.call('POST', '/mobile/devices/remove', { ref: member.ref })).statusCode, 403);
+  assert.equal((await own.call('POST', '/mobile/devices/remove', { ref: member.ref })).statusCode, 200);
+  assert.equal((await state(b)).active, false);
+  assert.equal((await app.inject({ method: 'GET', url: '/internal/singbox-users', headers: ih })).json().users.length, 1);
+  assert.equal((await b.call('POST', '/mobile/connect', { serverId: 'main' })).statusCode, 402);
+
+  // la place est libre : un autre appareil peut rejoindre, puis quitter de lui-même
+  const link2 = (await own.call('POST', '/mobile/devices/link-code', {})).json().code;
+  assert.equal((await c.call('POST', '/mobile/devices/join', { code: link2 })).json().active, true);
+  assert.equal((await c.call('POST', '/mobile/devices/leave', {})).statusCode, 200);
+  assert.equal((await own.call('POST', '/mobile/devices/leave', {})).statusCode, 409);             // le propriétaire ne quitte pas
+});
+
+test('appareil à forfait unique par défaut ; appareil avec forfait actif ne peut pas rejoindre ; codes expirent', async () => {
+  const app = setup();
+  const a = await device(app, 'device-aaaa0001'), b = await device(app, 'device-bbbb0002');
+  await a.call('POST', '/provision/activatePlan', { token: await mint(app, 1, 30) });
+  assert.equal((await state(a)).devices.max, 1);
+  assert.equal((await a.call('POST', '/mobile/devices/link-code', {})).statusCode, 409);          // 1 appareil : déjà plein
+  const x = await device(app, 'device-cccc0003');
+  const code = (await app.inject({ method: 'POST', url: '/admin/tokens', headers: admin, payload: { gb: 1, days: 30, devices: 3 } })).json().codes[0];
+  await x.call('POST', '/provision/activatePlan', { token: code });
+  const link = (await x.call('POST', '/mobile/devices/link-code', {})).json().code;
+  assert.equal((await a.call('POST', '/mobile/devices/join', { code: link })).statusCode, 409);   // a a déjà un forfait actif
+  t += 16 * 60_000;                                                                                  // le code expire après 15 min
+  assert.equal((await b.call('POST', '/mobile/devices/join', { code: link })).statusCode, 400);
+  // cumul de jetons : le nombre d'appareils garde le maximum
+  await x.call('POST', '/provision/activatePlan', { token: await mint(app, 1, 30) });
+  assert.equal((await state(x)).devices.max, 3);
+});

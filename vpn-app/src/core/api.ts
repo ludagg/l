@@ -1,5 +1,5 @@
 import { hmacSha256Hex } from './crypto';
-import { ConnectConfig, Plan, PlanOffer, Server, VersionInfo } from './types';
+import { AccountDevices, ConnectConfig, Plan, PlanOffer, Server, VersionInfo } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -66,5 +66,10 @@ export class Api {
   plans() { return this.signed<{ plans: PlanOffer[]; whatsapp: string | null }>('GET', '/mobile/plans'); }
   connect(serverId: string) { return this.signed<ConnectConfig>('POST', '/mobile/connect', { serverId }); }
   activate(token: string) { return this.signed<Plan>('POST', '/provision/activatePlan', { token }); }
+  devices() { return this.signed<AccountDevices>('GET', '/mobile/devices'); }
+  linkCode() { return this.signed<{ code: string; expiresAt: string }>('POST', '/mobile/devices/link-code', {}); }
+  join(code: string) { return this.signed<Plan>('POST', '/mobile/devices/join', { code }); }
+  removeDevice(ref: string) { return this.signed<{ ok: true }>('POST', '/mobile/devices/remove', { ref }); }
+  leave() { return this.signed<{ ok: true }>('POST', '/mobile/devices/leave', {}); }
   trial() { return this.signed<Plan>('POST', '/mobile/trial', {}); }
 }

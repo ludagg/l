@@ -57,3 +57,12 @@ curl -X POST localhost:8080/admin/servers -H "Authorization: Bearer $ADMIN_KEY" 
 Pourquoi : le trafic de l'app qui passe par le tunnel (Rapide, Discret via CloudFront, Secours, compte bootstrap) ressort avec l'IP de nos serveurs.
 Une limite par IP bloquerait tous les utilisateurs du tunnel dès le 4e essai gratuit. Un appareil ne peut obtenir qu'un seul essai quoi qu'il arrive (règle par appareil).
 Les requêtes signées permettent de limiter par appareil de façon fiable ; l'inscription (non signée) n'a qu'un plafond global, d'où des valeurs plus larges.
+
+## Limite d'appareils par forfait
+Un forfait peut servir plusieurs appareils : `devices` sur un forfait (`POST /admin/plans`), sur un lot de jetons (`POST /admin/tokens`) ou via l'offre pour les revendeurs. Défaut : **1**. Maximum : 10. En cumulant des jetons, la limite retenue est la plus haute.
+- L'appareil qui active le forfait en est le **propriétaire** et porte le quota, l'expiration et le blocage.
+- Il crée un **code d'appairage** (`POST /mobile/devices/link-code`, 8 caractères, 15 min, un usage, un seul code en attente). L'autre appareil le saisit (`POST /mobile/devices/join`) : il hérite du forfait. Un appareil qui a déjà un forfait actif ne peut pas rejoindre.
+- Chaque appareil garde ses **propres identifiants de tunnel** ; sing-box les compte séparément mais l'API additionne tout sur le propriétaire (`applyUsage`). Si le forfait expire ou s'épuise, tous les appareils sont coupés à la prochaine synchro.
+- Limite atteinte : plus de code (409). Le propriétaire retire un appareil (`/mobile/devices/remove`, par `ref` opaque) ; un membre peut quitter (`/mobile/devices/leave`). Le propriétaire ne peut pas quitter son forfait.
+- Les essais restent à 1 appareil. Un revendeur obtient la limite du forfait du catalogue.
+Limite connue : le quota est partagé, mais sing-box ne limite pas les connexions simultanées d'un même appareil ; la limite porte sur le nombre d'**appareils rattachés** (identifiants distincts), pas sur la copie des identifiants d'un appareil vers un autre.

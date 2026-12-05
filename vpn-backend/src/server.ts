@@ -127,6 +127,23 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       try { return svc.activate(req.deviceId!, token); }
       catch (e) { if (e instanceof HttpError && e.status === 400) { keys.forEach((k) => activateLimiter.fail(k)); if (tunneled) tunnelActivate.hit('all'); } throw e; }
     });
+    // ----- Appareils d'un forfait (limite par forfait) -----
+    m.get('/mobile/devices', async (req) => svc.listAccountDevices(req.deviceId!));
+    m.post('/mobile/devices/link-code', async (req) => svc.createLinkCode(req.deviceId!));
+    m.post('/mobile/devices/join', async (req) => {
+      const { code } = (req.body ?? {}) as { code?: string };
+      if (typeof code !== 'string' || code.length < 6 || code.length > 20) throw new HttpError(400, 'Code invalide');
+      const keys = [`join:dev:${req.deviceId}`, ...(viaTunnel(req.ip) ? [] : [`join:ip:${req.ip}`])];
+      if (keys.some((k) => activateLimiter.blocked(k))) throw new HttpError(429, "Trop d'essais, réessayez plus tard");
+      try { return svc.joinWithCode(req.deviceId!, code); }
+      catch (e) { if (e instanceof HttpError && e.status === 400) keys.forEach((k) => activateLimiter.fail(k)); throw e; }
+    });
+    m.post('/mobile/devices/remove', async (req) => {
+      const { ref } = (req.body ?? {}) as { ref?: string };
+      if (typeof ref !== 'string' || !/^[0-9a-f]{10}$/.test(ref)) throw new HttpError(400, 'ref invalide');
+      svc.removeDevice(req.deviceId!, ref); return { ok: true };
+    });
+    m.post('/mobile/devices/leave', async (req) => { svc.removeDevice(req.deviceId!); return { ok: true }; });
     m.post('/mobile/trial', async (req) => svc.trial(req.deviceId!, cfg.trialGb, cfg.trialHours, req.ip, viaTunnel(req.ip)));
     m.post('/mobile/vpn/traffic', async (req) => {
       const { upBytes, downBytes } = (req.body ?? {}) as Record<string, unknown>;
@@ -162,7 +179,7 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       if (!Number.isInteger(count) || count < 1 || count > 100) throw new HttpError(400, 'count: 1 à 100');
       const plan = svc.listPlans().find((p) => p.id === planId);
       if (!plan) throw new HttpError(404, 'Forfait introuvable');
-      return { codes: svc.createTokens(count, plan.bytes / 1024 ** 3, plan.days, `revendeur:${(req as any).reseller.name}`, (req as any).reseller.id) };
+      return { codes: svc.createTokens(count, plan.bytes / 1024 ** 3, plan.days, `revendeur:${(req as any).reseller.name}`, (req as any).reseller.id, plan.max_devices) };
     });
     r.get('/tokens', async (req) => ({ tokens: svc.listTokens({ resellerId: (req as any).reseller.id }) }));
   }, { prefix: '/reseller' });
@@ -172,11 +189,11 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     admin.addHook('onRequest', async (req) => { if (!safeEq(bearer(req.headers.authorization), cfg.adminKey)) throw new HttpError(401, 'Non autorisé'); });
 
     admin.post('/tokens', async (req) => {
-      const { count = 1, gb, days, note } = (req.body ?? {}) as { count?: number; gb?: number; days?: number; note?: string };
+      const { count = 1, gb, days, note, devices = 1 } = (req.body ?? {}) as { count?: number; gb?: number; days?: number; note?: string; devices?: number };
       if (!Number.isInteger(count) || count < 1 || count > 500) throw new HttpError(400, 'count: 1 à 500');
       if (typeof gb !== 'number' || gb <= 0 || gb > 10_000) throw new HttpError(400, 'gb invalide');
       if (!Number.isInteger(days) || days! < 1 || days! > 3650) throw new HttpError(400, 'days: 1 à 3650');
-      return { codes: svc.createTokens(count, gb, days!, typeof note === 'string' ? note.slice(0, 200) : undefined) };
+      return { codes: svc.createTokens(count, gb, days!, typeof note === 'string' ? note.slice(0, 200) : undefined, undefined, devices) };
     });
     admin.get('/tokens', async (req) => ({ tokens: svc.listTokens({ status: (req.query as { status?: string }).status || undefined }) }));
     admin.post('/tokens/revoke', async (req) => {
@@ -210,7 +227,7 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     admin.post('/plans', async (req) => {
       const p = (req.body ?? {}) as any;
       if (typeof p.id !== 'string' || typeof p.name !== 'string' || !(p.gb > 0) || !Number.isInteger(p.days) || p.days < 1 || !Number.isInteger(p.price) || p.price < 0) throw new HttpError(400, 'forfait invalide');
-      svc.upsertPlan(p); return { ok: true };
+      svc.upsertPlan({ ...p, maxDevices: p.devices ?? p.maxDevices }); return { ok: true };
     });
     admin.post('/resellers', async (req) => {
       const { name } = (req.body ?? {}) as { name?: string };

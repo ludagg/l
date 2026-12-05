@@ -6,6 +6,7 @@ import { Card, Chip, Dim, Label, Row, T, Title } from '../components/Ui';
 import Screen from '../components/Screen';
 import Btn from '../components/Btn';
 import QuotaRing from '../components/QuotaRing';
+import DevicesCard, { JoinCard } from '../components/DevicesCard';
 import { fmtBytes } from '../core/format';
 import { c, font, HIT, radius, space } from '../theme';
 import { t, locale } from '../i18n';
@@ -50,14 +51,16 @@ export default function PlanScreen() {
         </View>
       </Card>
 
-      {!trialUsed && !plan.active && (
+      {!trialUsed && !plan.active && plan.role !== 'member' && (
         <Card tone="accent">
           <Row icon="gift" title={t('plan.trial')} sub={t('plan.trialSub')} />
           <Btn style={{ marginTop: space.md }} label={t('plan.trialBtn')} busy={busy === 'trial'} onPress={() => run('trial', startTrial)} />
         </Card>
       )}
 
-      <Card>
+      <DevicesCard />
+
+      {plan.role !== 'member' && <Card>
         <Row icon="ticket" title={t('plan.activateTitle')} sub={t('plan.token')} />
         <TextInput
           value={token} onChangeText={(v) => { setToken(v); setErr(''); }} autoCapitalize="characters" autoCorrect={false} placeholder={t('plan.tokenPh')} placeholderTextColor={c.faint}
@@ -69,7 +72,9 @@ export default function PlanScreen() {
           <Btn variant="secondary" style={{ flex: 1 }} label={t('plan.paste')} onPress={async () => setToken((await Clipboard.getStringAsync()).trim())} />
           <Btn style={{ flex: 1.4 }} label={t('plan.activate')} busy={busy === 'act'} disabled={token.trim().length < 6} onPress={() => doActivate(token)} />
         </View>
-      </Card>
+      </Card>}
+
+      <JoinCard />
 
       <Label>{t('plan.buy')}</Label>
       {offers.length === 0 ? <Dim style={{ marginBottom: space.md }}>{t('plan.noOffers')}</Dim> : (
@@ -80,7 +85,7 @@ export default function PlanScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><T v="heading">{o.name}</T>{o.id === best && <Chip label={t('plan.best')} tone="ok" />}</View>
-                  <Dim>{fmtBytes(o.bytes)} · {o.days} {t('plan.days')} · ≈ {Math.round(perGb(o))} {o.currency === 'XAF' ? 'FCFA' : o.currency} {t('plan.perGb')}</Dim>
+                  <Dim>{fmtBytes(o.bytes)} · {o.days} {t('plan.days')}{(o.max_devices ?? 1) > 1 ? ` · ${o.max_devices} ${t('devices.title').toLowerCase()}` : ''} · ≈ {Math.round(perGb(o))} {o.currency === 'XAF' ? 'FCFA' : o.currency} {t('plan.perGb')}</Dim>
                 </View>
               </View>
               <Btn style={{ marginTop: space.md }} icon="chat" disabled={!whatsapp} label={`${t('plan.order')} · ${o.price} ${o.currency === 'XAF' ? 'FCFA' : o.currency}`} onPress={() => order(o)} />
