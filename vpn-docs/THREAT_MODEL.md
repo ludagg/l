@@ -7,8 +7,8 @@
 | Fraude au quota | décompte uniquement côté serveur VPN | surveiller les écarts, plafonds de débit par utilisateur |
 | Farm d'essais gratuits | 1/appareil, 3/IP/jour, 20 inscriptions/IP/h | vérification par SMS/numéro si abus |
 | Fuite de la base | jetons hachés ; identifiants de tunnel en clair (nécessaires à sing-box) | chiffrer les sauvegardes, accès restreint |
-| Clés d'admin/interne/webhook | ≥16 caractères, comparaison à temps constant, journaux expurgés | rotation, coffre de secrets |
+| Clés d'admin/interne | ≥16 caractères, comparaison à temps constant, journaux expurgés | rotation, coffre de secrets |
 | Compte `bootstrap` public | routé vers l'unique domaine de l'API, reste rejeté | limiter son débit |
-| Webhook de paiement falsifié | HMAC du corps brut, idempotence, vérification du montant | adaptateur signé par l'agrégateur |
+| Faux justificatif de paiement (vente WhatsApp) | crédit uniquement par l'admin après vérification du paiement reçu ; chaque crédit est tracé | procédure de vérification (SMS opérateur, ID de transaction) |
 | Blocage du serveur par l'opérateur | mode Secours DNS, plusieurs serveurs | rotation d'IP/domaines |
 | Journalisation | aucun contenu ni site ; seulement octets par appareil | politique documentée dans PRIVACY.md |

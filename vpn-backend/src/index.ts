@@ -5,7 +5,7 @@ const need = (k: string) => { const v = process.env[k]; if (!v) { console.error(
 
 const db = openDb(process.env.DB_PATH ?? './data/vpn.db');
 const app = buildServer(db, {
-  adminKey: need('ADMIN_KEY'), internalKey: need('INTERNAL_KEY'), webhookSecret: need('WEBHOOK_SECRET'),
+  adminKey: need('ADMIN_KEY'), internalKey: need('INTERNAL_KEY'), whatsapp: process.env.WHATSAPP_NUMBER || undefined,
   trialGb: Number(process.env.TRIAL_GB ?? 1), trialHours: Number(process.env.TRIAL_HOURS ?? 24),
   minVersion: process.env.MIN_VERSION, latestVersion: process.env.LATEST_VERSION, downloadUrl: process.env.DOWNLOAD_URL,
   trustProxy: process.env.TRUST_PROXY === '1', corsOrigin: process.env.CORS_ORIGIN || undefined, logger: true,

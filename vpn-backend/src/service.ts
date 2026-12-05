@@ -191,32 +191,17 @@ export class Service {
     return n;
   }
 
-  // ---------- paiements ----------
-  createPayment(deviceId: string, planId: string): { ref: string; amount: number; currency: string } {
-    this.mustDevice(deviceId);
-    const plan = this.db.prepare('SELECT * FROM plans WHERE id=? AND active=1').get(planId) as any;
-    if (!plan) throw new HttpError(404, 'Forfait introuvable');
-    const ref = 'PAY-' + randomBytes(9).toString('base64url');
-    this.db.prepare('INSERT INTO payments (ref,device_id,plan_id,amount,created_at) VALUES (?,?,?,?,?)').run(ref, deviceId, planId, plan.price, this.now());
-    return { ref, amount: plan.price, currency: plan.currency };
-  }
-  paymentStatus(ref: string, deviceId: string) {
-    const p = this.db.prepare('SELECT ref,status,amount,plan_id FROM payments WHERE ref=? AND device_id=?').get(ref, deviceId);
-    if (!p) throw new HttpError(404, 'Paiement introuvable');
-    return p;
-  }
-  /** Idempotent : un même événement rejoué ne crédite qu'une fois. */
-  settlePayment(ref: string, success: boolean, amount?: number): { credited: boolean } {
+  // ---------- ventes manuelles (WhatsApp) ----------
+  /** Crédite directement un appareil après un paiement reçu hors application ; trace la vente pour les statistiques. */
+  creditDevice(deviceId: string, planId: string, note?: string): { plan: Plan; ref: string } {
     return this.tx(() => {
-      const p = this.db.prepare('SELECT * FROM payments WHERE ref=?').get(ref) as any;
-      if (!p) throw new HttpError(404, 'Paiement introuvable');
-      if (p.status !== 'pending') return { credited: false };
-      if (!success) { this.db.prepare("UPDATE payments SET status='failed' WHERE ref=?").run(ref); return { credited: false }; }
-      if (amount !== undefined && amount < p.amount) throw new HttpError(400, 'Montant insuffisant');
-      const plan = this.db.prepare('SELECT * FROM plans WHERE id=?').get(p.plan_id) as any;
-      this.db.prepare("UPDATE payments SET status='paid', paid_at=? WHERE ref=?").run(this.now(), ref);
-      this.grant(this.mustDevice(p.device_id), plan.bytes, plan.days * DAY);
-      return { credited: true };
+      const dev = this.mustDevice(deviceId);
+      const offer = this.db.prepare('SELECT * FROM plans WHERE id=?').get(planId) as any;
+      if (!offer) throw new HttpError(404, 'Forfait introuvable');
+      const ref = 'MAN-' + randomBytes(6).toString('base64url');
+      this.db.prepare("INSERT INTO payments (ref,device_id,plan_id,amount,status,created_at,paid_at,note) VALUES (?,?,?,?, 'paid', ?, ?, ?)")
+        .run(ref, deviceId, planId, offer.price, this.now(), this.now(), note ?? 'whatsapp');
+      return { plan: this.grant(dev, offer.bytes, offer.days * DAY), ref };
     });
   }
 

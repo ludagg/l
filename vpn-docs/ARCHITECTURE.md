@@ -5,14 +5,14 @@ vpn-app (Expo / React Native, Android)      vpn-backend (Fastify + SQLite)      
  ├─ UI Aurore (4 écrans + onboarding)        ├─ appareils, secrets HMAC             ├─ sing-box : VLESS Reality :443
  ├─ Api signée HMAC ───────────────────────► ├─ jetons, forfaits, essai             ├─ dnstt-server :53 → SOCKS 127.0.0.1:1080
  ├─ VpnEngine (interface)                    ├─ serveurs + identifiants de tunnel   ├─ sync_users.py  (API → config sing-box)
- │   ├─ MockEngine (web / dev)               ├─ paiement (webhook), revendeurs      └─ collect_usage.py (stats → API)
+ │   ├─ MockEngine (web / dev)               ├─ ventes manuelles, revendeurs        └─ collect_usage.py (stats → API)
  │   └─ NativeEngine → modules/vpn-bridge    ├─ /internal : utilisateurs, usage
  │        (VpnService + libbox + dnstt)      └─ /admin, /admin-ui, /reseller
 ```
 
 ## Flux principaux
 1. **Premier lancement** : l'app génère un `deviceId`, appelle `POST /mobile/register`, reçoit un `secret` (stocké dans Keystore/SecureStore) puis signe chaque requête (HMAC-SHA256 sur `ts, méthode, url, corps`).
-2. **Forfait** : jeton (`/provision/activatePlan`), essai gratuit (`/mobile/trial`) ou achat (`/pay/checkout` → webhook). Les forfaits actifs se **cumulent**.
+2. **Forfait** : jeton (`/provision/activatePlan`), essai gratuit (`/mobile/trial`) ou **achat manuel par WhatsApp** : l'app ouvre WhatsApp (forfait + ID appareil), vous encaissez puis créditez l'appareil depuis `/admin-ui` ou envoyez un jeton. Les forfaits actifs se **cumulent**.
 3. **Connexion** : `POST /mobile/connect` (forfait actif requis) renvoie `{server, credentials}` ; l'app construit la config sing-box (`singboxConfig.ts`) et la passe au module natif. Les identifiants sont mis en cache pour se reconnecter hors ligne.
 4. **Comptage** : seul le serveur VPN fait foi. `collect_usage.py` lit les compteurs par utilisateur et les envoie à `/internal/usage` ; le forfait épuisé retire l'utilisateur de `/internal/singbox-users`, et `sync_users.py` recharge sing-box.
 5. **Repli** : si le mode Rapide échoue et que « Secours DNS » est activé, l'app bascule sur le serveur DNSTT.
@@ -23,10 +23,10 @@ Sans tunnel, l'app ne joint pas l'API ; sans API, pas d'identifiants de tunnel. 
 ## État de l'implémentation
 | Élément | État |
 |---|---|
-| Backend (API, HMAC, jetons, forfaits, paiement via webhook, revendeurs, admin) | écrit, **7 tests passent** |
+| Backend (API, HMAC, jetons, forfaits, ventes manuelles, revendeurs, admin) | écrit, **7 tests passent** |
 | App : écrans, i18n FR/EN, onboarding, essai, achat, serveurs, repli, aide, mises à jour | écrite, parcours web vérifié avec le backend local |
 | Générateur de config sing-box | écrit, **3 tests passent** |
 | Module natif Android | **squelette non compilé** ; libbox/dnstt à intégrer (`ENGINE_AVAILABLE = false`) |
 | Scripts VPS, sing-box, dnstt, Caddy, timers | écrits, **non testés sur un VPS** ; `sync_users.py` testé hors ligne |
-| Adaptateur d'agrégateur de paiement | **non écrit** (`ManualProvider` ne prélève rien) |
+| Paiement | **manuel par WhatsApp** (décision actuelle) ; agrégateur éventuel plus tard |
 | Mesure de latence réelle, notifications, iOS | non faits |

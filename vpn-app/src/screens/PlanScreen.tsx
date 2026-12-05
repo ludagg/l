@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Share, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Share, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useApp } from '../core/store';
@@ -12,12 +12,10 @@ import { t, locale } from '../i18n';
 const input = { color: c.text, fontFamily: font.regular, borderColor: c.glassBorder, borderWidth: 1, borderRadius: 12, padding: 12, marginVertical: 10, backgroundColor: 'rgba(255,255,255,0.04)' } as const;
 
 export default function PlanScreen() {
-  const { deviceId, plan, activate, startTrial, offers, checkout, waitPayment, pendingToken, clearPendingToken } = useApp();
+  const { deviceId, plan, activate, startTrial, offers, whatsapp, pendingToken, clearPendingToken } = useApp();
   const [token, setToken] = useState('');
-  const [phone, setPhone] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [payMsg, setPayMsg] = useState('');
   const left = plan.totalBytes - plan.usedBytes;
   const pct = plan.totalBytes ? Math.max(0, Math.min(1, left / plan.totalBytes)) : 0;
 
@@ -26,12 +24,11 @@ export default function PlanScreen() {
 
   useEffect(() => { if (pendingToken) { setToken(pendingToken); clearPendingToken(); doActivate(pendingToken); } }, [pendingToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const buy = (planId: string) => run('pay:' + planId, async () => {
-    const r = await checkout(planId, phone.trim() || undefined);
-    setPayMsg(`${r.instructions}\n${t('plan.waiting')}`);
-    const st = await waitPayment(r.ref);
-    setPayMsg(st === 'paid' ? t('plan.paid') : st === 'failed' ? t('plan.failed') : `${t('plan.waiting')}`);
-  });
+  // Vente manuelle : WhatsApp s'ouvre avec la commande (forfait + identifiant de l'appareil pour le crédit).
+  const order = (o: { id: string; name: string; price: number; currency: string }) => {
+    const text = `${t('plan.wa')} ${o.name} (${o.price} ${o.currency === 'XAF' ? 'FCFA' : o.currency}).\nID: ${deviceId}\nRéf: ${o.id}`;
+    Linking.openURL(`https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}`).catch(() => setMsg(t('plan.noWhatsapp')));
+  };
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22 }}>
@@ -65,14 +62,13 @@ export default function PlanScreen() {
         <T w="semi">{t('plan.buy')}</T>
         {offers.length === 0 ? <Dim style={{ marginTop: 6 }}>{t('plan.noOffers')}</Dim> : (
           <>
-            <TextInput value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder={t('plan.phone')} placeholderTextColor={c.dim} style={input} />
+            <Dim style={{ marginVertical: 6 }}>{whatsapp ? t('plan.howto') : t('plan.noWhatsapp')}</Dim>
             {offers.map((o) => (
               <View key={o.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
                 <View><T w="semi">{o.name}</T><Dim>{fmtBytes(o.bytes)} · {o.days} {t('plan.days')}</Dim></View>
-                <Btn style={{ width: 120 }} label={`${o.price} ${o.currency === 'XAF' ? 'FCFA' : o.currency}`} busy={busy === 'pay:' + o.id} onPress={() => buy(o.id)} />
+                <Btn style={{ width: 130 }} disabled={!whatsapp} label={`${o.price} ${o.currency === 'XAF' ? 'FCFA' : o.currency}`} onPress={() => order(o)} />
               </View>
             ))}
-            {!!payMsg && <Dim style={{ marginTop: 6, color: c.text }}>{payMsg}</Dim>}
           </>
         )}
       </Card>

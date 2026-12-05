@@ -80,6 +80,7 @@ export function openDb(path: string): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS events_idx ON events(kind, key, at);
   `);
+  addColumn(db, 'payments', 'note', 'TEXT');
   addColumn(db, 'devices', 'secret', 'TEXT');
   addColumn(db, 'devices', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'tokens', 'reseller_id', 'INTEGER REFERENCES resellers(id)');

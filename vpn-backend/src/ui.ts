@@ -13,6 +13,8 @@ pre{white-space:pre-wrap;word-break:break-all;background:#0b0a1f;padding:10px;bo
 <input id="days" type="number" value="30" style="width:80px"> jours <input id="note" placeholder="note (revendeur…)"><button onclick="mint()">Générer</button></div><pre id="codes"></pre></section>
 <section><h2>Jetons</h2><div class="row"><select id="st"><option value="">tous</option><option>unused</option><option>used</option><option>revoked</option></select><button onclick="list('tokens?status='+st.value)">Lister</button>
 <button onclick="list('devices')">Appareils</button><button onclick="list('servers')">Serveurs</button><button onclick="list('plans')">Forfaits</button></div><pre id="list"></pre></section>
+<section><h2>Vente WhatsApp : créditer un appareil</h2><div class="row"><input id="cid" placeholder="ID appareil (collé depuis WhatsApp)" size="40"><input id="cplan" placeholder="id du forfait (ex. p50)" size="18"><button onclick="act('devices/credit',{id:cid.value,planId:cplan.value})">Créditer</button></div>
+<div class="row"><small>Ou générez un jeton (section ci-dessus) et envoyez-le au client par WhatsApp.</small></div></section>
 <section><h2>Révoquer / bloquer</h2><div class="row"><input id="rv" placeholder="code ou deviceId" size="30"><button onclick="act('tokens/revoke',{code:rv.value})">Révoquer jeton</button>
 <button onclick="act('devices/block',{id:rv.value,blocked:true})">Bloquer appareil</button><button onclick="act('devices/block',{id:rv.value,blocked:false})">Débloquer</button></div><pre id="res"></pre></section>
 <script>

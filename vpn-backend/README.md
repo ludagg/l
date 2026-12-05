@@ -20,18 +20,17 @@ Chaque requête porte `x-device`, `x-ts` (ms) et `x-sig` = HMAC-SHA256(secret, `
 | `GET /mobile/access-state` | `{active,totalBytes,usedBytes,expiresAt}` |
 | `POST /provision/activatePlan` `{token}` | active un jeton (cumule quota et durée) |
 | `POST /mobile/trial` | essai gratuit (1 par appareil, 3 par IP et par jour) |
-| `GET /mobile/servers`, `GET /mobile/plans` | serveurs actifs, forfaits en vente |
+| `GET /mobile/servers` | serveurs actifs |
+| `GET /mobile/plans` | forfaits en vente + `whatsapp` (numéro de vente) |
 | `POST /mobile/connect` `{serverId}` | identifiants de tunnel de l'appareil (forfait actif requis, sinon 402) |
-| `POST /pay/checkout` `{planId,phone}` / `GET /pay/status?ref=` | paiement mobile money |
 | `POST /mobile/vpn/traffic` | trafic déclaré (affichage seulement, n'écrit rien) |
 
 ## Intégration serveur VPN (`Authorization: Bearer $INTERNAL_KEY`)
 - `GET /internal/singbox-users` : utilisateurs à autoriser dans sing-box (`name`, `uuid`, `password`).
 - `POST /internal/usage` `{usage:[{name,bytes}]}` : consommation mesurée par sing-box (deltas). **C'est la seule source du quota.**
-- `POST /pay/webhook` : confirmation de paiement, en-tête `x-signature` = HMAC-SHA256(`WEBHOOK_SECRET`, corps brut). Idempotent.
 
 ## Administration (`Authorization: Bearer $ADMIN_KEY`)
-Console web : `/admin-ui`. API : `POST/GET /admin/tokens`, `POST /admin/tokens/revoke`, `GET /admin/devices`, `POST /admin/devices/block`, `GET/POST /admin/servers`, `DELETE /admin/servers/:id`, `GET/POST /admin/plans`, `POST /admin/resellers` (clé `rk_…` affichée une fois), `GET /admin/stats`.
+Variable `WHATSAPP_NUMBER` : numéro de vente (format international sans +). Console web : `/admin-ui`. API : `POST/GET /admin/tokens`, `POST /admin/tokens/revoke`, `GET /admin/devices`, `POST /admin/devices/block`, `POST /admin/devices/credit` (vente WhatsApp : crédite un appareil), `GET/POST /admin/servers`, `DELETE /admin/servers/:id`, `GET/POST /admin/plans`, `POST /admin/resellers` (clé `rk_…` affichée une fois), `GET /admin/stats`.
 Revendeurs (`Bearer rk_…`) : `GET /reseller/plans`, `POST /reseller/tokens {count,planId}`, `GET /reseller/tokens`.
 
 ```bash
@@ -45,6 +44,6 @@ curl -X POST localhost:8080/admin/servers -H "Authorization: Bearer $ADMIN_KEY" 
 - Jetons `XXXX-XXXX-XXXX` (~59 bits), seul le hash SHA-256 est stocké ; activation atomique ; 5 échecs/10 min puis 429.
 - Un forfait encore actif **cumule** quota restant et durée.
 - Le quota ne dépend plus du client : l'appli ne peut pas l'augmenter ni le diminuer.
-- Paiement : fournisseur `ManualProvider` (aucun prélèvement). Écrire l'adaptateur de l'agrégateur choisi dans `src/payments.ts` et le faire appeler `POST /pay/webhook`.
+- **Paiement manuel par WhatsApp** (pas d'agrégateur pour l'instant) : l'app ouvre WhatsApp avec le forfait et l'ID de l'appareil ; vous encaissez (mobile money), puis soit vous **créditez l'appareil** (`/admin-ui` > « Vente WhatsApp », ou `POST /admin/devices/credit`), soit vous envoyez un **jeton** par WhatsApp. Chaque crédit est tracé (table `payments`, note libre) et compté dans `revenue`. Un agrégateur pourra être ajouté plus tard sans changer l'app.
 - Derrière HTTPS (Caddy) avec `TRUST_PROXY=1`.
 - **Limite connue** : à 0 Mo l'app ne peut joindre cette API qu'à travers le tunnel DNS ; le premier lancement doit donc embarquer une configuration de secours (voir `docs/ARCHITECTURE.md`).

@@ -2,14 +2,13 @@ import Fastify, { FastifyRequest } from 'fastify';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { HttpError, Service, isDeviceId } from './service.js';
-import { ManualProvider, PaymentProvider } from './payments.js';
 import { ADMIN_HTML } from './ui.js';
 
 export interface Config {
-  adminKey: string; internalKey: string; webhookSecret: string;
+  adminKey: string; internalKey: string; whatsapp?: string;
   trialGb: number; trialHours: number;
   minVersion?: string; latestVersion?: string; downloadUrl?: string;
-  trustProxy?: boolean; corsOrigin?: string; logger?: boolean; provider?: PaymentProvider;
+  trustProxy?: boolean; corsOrigin?: string; logger?: boolean;
 }
 
 declare module 'fastify' { interface FastifyRequest { rawBody?: string; deviceId?: string } }
@@ -33,7 +32,7 @@ class FailLimiter {
 }
 
 export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = Date.now) {
-  for (const [k, v] of [['ADMIN_KEY', cfg.adminKey], ['INTERNAL_KEY', cfg.internalKey], ['WEBHOOK_SECRET', cfg.webhookSecret]]) {
+  for (const [k, v] of [['ADMIN_KEY', cfg.adminKey], ['INTERNAL_KEY', cfg.internalKey]]) {
     if (v.length < 16) throw new Error(`${k} trop courte (16 caractères minimum)`);
   }
   const app = Fastify({
@@ -41,7 +40,6 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     logger: cfg.logger ? { level: 'info', redact: ['req.headers.authorization', 'req.headers["x-sig"]', 'req.headers["x-signature"]'] } : false,
   });
   const svc = new Service(db, now);
-  const provider = cfg.provider ?? new ManualProvider();
   const activateLimiter = new FailLimiter(5, 10 * 60_000, now);
 
   // Corps JSON conservé tel quel : la signature porte sur les octets reçus.
@@ -99,7 +97,8 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
 
     m.get('/mobile/access-state', async (req) => svc.accessState(req.deviceId!));
     m.get('/mobile/servers', async () => ({ servers: svc.listServers().map((s) => ({ id: s.id, name: s.name, protocol: s.protocol, host: s.host, port: s.port, params: s.params })) }));
-    m.get('/mobile/plans', async () => ({ plans: svc.listPlans() }));
+    // Vente manuelle : l'app ouvre WhatsApp vers ce numéro (format international, sans +).
+    m.get('/mobile/plans', async () => ({ plans: svc.listPlans(), whatsapp: cfg.whatsapp ?? null }));
     m.post('/mobile/connect', async (req) => {
       const { serverId } = (req.body ?? {}) as { serverId?: string };
       if (typeof serverId !== 'string') throw new HttpError(400, 'serverId requis');
@@ -123,24 +122,6 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       return { ok: true };
     });
 
-    m.post('/pay/checkout', async (req) => {
-      const { planId, phone } = (req.body ?? {}) as { planId?: string; phone?: string };
-      if (typeof planId !== 'string') throw new HttpError(400, 'planId requis');
-      if (phone !== undefined && !/^\+?[0-9]{8,15}$/.test(phone)) throw new HttpError(400, 'Numéro invalide');
-      const pay = svc.createPayment(req.deviceId!, planId);
-      const { instructions } = await provider.charge({ ...pay, phone });
-      return { ref: pay.ref, amount: pay.amount, currency: pay.currency, instructions };
-    });
-    m.get('/pay/status', async (req) => svc.paymentStatus(String((req.query as { ref?: string }).ref ?? ''), req.deviceId!));
-  });
-
-  // Webhook de l'agrégateur : signature HMAC-SHA256 du corps brut (en-tête x-signature).
-  app.post('/pay/webhook', async (req) => {
-    const expected = createHmac('sha256', cfg.webhookSecret).update(req.rawBody ?? '').digest('hex');
-    if (!safeEq(expected, String(req.headers['x-signature'] ?? ''))) throw new HttpError(401, 'Signature invalide');
-    const { ref, status, amount } = (req.body ?? {}) as { ref?: string; status?: string; amount?: number };
-    if (typeof ref !== 'string') throw new HttpError(400, 'ref requise');
-    return svc.settlePayment(ref, status === 'success', typeof amount === 'number' ? amount : undefined);
   });
 
   // ----- Serveur VPN (clé INTERNAL_KEY) -----
@@ -197,6 +178,13 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       if (typeof id !== 'string' || typeof blocked !== 'boolean') throw new HttpError(400, 'id et blocked requis');
       if (!svc.setBlocked(id, blocked)) throw new HttpError(404, 'Appareil introuvable');
       return { ok: true };
+    });
+    // Vente manuelle (WhatsApp) : crédite directement l'appareil, sans jeton.
+    admin.post('/devices/credit', async (req) => {
+      const { id, planId, note } = (req.body ?? {}) as { id?: string; planId?: string; note?: string };
+      if (typeof id !== 'string' || typeof planId !== 'string') throw new HttpError(400, 'id et planId requis');
+      const r = svc.creditDevice(id.trim(), planId, typeof note === 'string' ? note.slice(0, 200) : undefined);
+      return { ok: true, ref: r.ref, plan: r.plan };
     });
     admin.get('/servers', async () => ({ servers: svc.listServers(true) }));
     admin.post('/servers', async (req) => {

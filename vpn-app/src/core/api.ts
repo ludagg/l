@@ -62,12 +62,9 @@ export class Api {
   version(v: string) { return this.fetchJson<VersionInfo>(`/mobile/version?v=${encodeURIComponent(v)}`, { method: 'GET' }); }
   accessState() { return this.signed<Plan>('GET', '/mobile/access-state'); }
   servers() { return this.signed<{ servers: Server[] }>('GET', '/mobile/servers').then((r) => r.servers); }
-  plans() { return this.signed<{ plans: PlanOffer[] }>('GET', '/mobile/plans').then((r) => r.plans); }
+  /** Offres en vente + numéro WhatsApp de vente (paiement manuel). */
+  plans() { return this.signed<{ plans: PlanOffer[]; whatsapp: string | null }>('GET', '/mobile/plans'); }
   connect(serverId: string) { return this.signed<ConnectConfig>('POST', '/mobile/connect', { serverId }); }
   activate(token: string) { return this.signed<Plan>('POST', '/provision/activatePlan', { token }); }
   trial() { return this.signed<Plan>('POST', '/mobile/trial', {}); }
-  checkout(planId: string, phone?: string) {
-    return this.signed<{ ref: string; amount: number; currency: string; instructions: string }>('POST', '/pay/checkout', { planId, phone });
-  }
-  payStatus(ref: string) { return this.signed<{ ref: string; status: 'pending' | 'paid' | 'failed' }>('GET', `/pay/status?ref=${encodeURIComponent(ref)}`); }
 }

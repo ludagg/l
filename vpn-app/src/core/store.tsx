@@ -22,12 +22,10 @@ interface Ctx {
   tab: TabKey; setTab(t: TabKey): void;
   status: VpnStatus; stats: TrafficStats; plan: Plan; deviceId: string; logs: LogEntry[]; online: boolean;
   servers: Server[]; server: Server; setServer(s: Server): void; mode: 'fast' | 'dns'; setMode(m: 'fast' | 'dns'): void;
-  offers: PlanOffer[]; version: VersionInfo | null;
+  offers: PlanOffer[]; whatsapp: string | null; version: VersionInfo | null;
   settings: Settings; updateSettings(p: Partial<Settings>): void;
   pendingToken: string | null; clearPendingToken(): void;
   toggle(): Promise<void>; activate(token: string): Promise<void>; startTrial(): Promise<void>;
-  checkout(planId: string, phone?: string): Promise<{ ref: string; instructions: string }>;
-  waitPayment(ref: string): Promise<'paid' | 'failed' | 'pending'>;
   refreshAll(): Promise<void>;
 }
 const C = createContext<Ctx>(null as any);
@@ -50,6 +48,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [servers, setServers] = useState<Server[]>(FALLBACK_SERVERS);
   const [server, setServerState] = useState<Server>(FALLBACK_SERVERS[0]);
   const [offers, setOffers] = useState<PlanOffer[]>([]);
+  const [whatsapp, setWhatsapp] = useState<string | null>(null);
   const [version, setVersion] = useState<VersionInfo | null>(null);
   const [settings, setSettings] = useState(DEFAULTS);
   const [pendingToken, setPendingToken] = useState<string | null>(null);
@@ -71,6 +70,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const p = await cached<Plan>('plan'); if (p) setPlan(p);
       const sv = await cached<Server[]>('servers'); if (sv?.length) { setServers(sv); setServerState(sv[0]); }
       const of = await cached<PlanOffer[]>('offers'); if (of) setOffers(of);
+      setWhatsapp(await AsyncStorage.getItem('whatsapp'));
       setReady(true);
     })();
   }, []);
@@ -93,7 +93,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const [p, sv, of] = await guard(() => Promise.all([api.accessState(), api.servers(), api.plans()]));
       setPlan(p); cache('plan', p);
       if (sv.length) { setServers(sv); cache('servers', sv); setServerState((cur) => sv.find((x) => x.id === cur.id) ?? sv[0]); }
-      setOffers(of); cache('offers', of);
+      setOffers(of.plans); cache('offers', of.plans);
+      setWhatsapp(of.whatsapp); if (of.whatsapp) AsyncStorage.setItem('whatsapp', of.whatsapp);
     } catch (e) { log('warn', `synchronisation : ${(e as Error).message}`); }
     api.version(APP_VERSION).then(setVersion).catch(() => {});
   }, [api, guard, log]);
@@ -169,21 +170,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ready, onboarded, finishOnboarding: () => { setOnboarded(true); AsyncStorage.setItem('onboarded', '1'); },
     tab, setTab, status, stats, plan, deviceId, logs, online, servers, server, setServer: setServerState, mode,
     setMode: (m) => { const s = servers.find((x) => modeOf(x) === m); if (s) setServerState(s); else log('warn', t('err.noServer')); },
-    offers, version, settings, refreshAll,
+    offers, whatsapp, version, settings, refreshAll,
     updateSettings: (p) => setSettings((s) => { const n = { ...s, ...p }; cache('settings', n); return n; }),
     pendingToken, clearPendingToken: () => setPendingToken(null),
     toggle,
     activate: async (token) => { const p = await guard(() => api!.activate(token)); setPlan(p); cache('plan', p); log('info', t('plan.activated')); refreshAll(); },
     startTrial: async () => { const p = await guard(() => api!.trial()); setPlan(p); cache('plan', p); refreshAll(); },
-    checkout: async (planId, phone) => guard(() => api!.checkout(planId, phone)),
-    waitPayment: async (ref) => {
-      for (let i = 0; i < 40; i++) {
-        const r = await guard(() => api!.payStatus(ref));
-        if (r.status !== 'pending') { if (r.status === 'paid') await refreshAll(); return r.status; }
-        await new Promise((res) => setTimeout(res, 3000));
-      }
-      return 'pending';
-    },
   };
   return <C.Provider value={value}>{children}</C.Provider>;
 }

@@ -27,8 +27,8 @@ function Faq() {
 }
 
 export default function SettingsScreen() {
-  const { settings, updateSettings, logs } = useApp();
-  const contact = SUPPORT.whatsapp ? `https://wa.me/${SUPPORT.whatsapp}` : SUPPORT.telegram ? `https://t.me/${SUPPORT.telegram}` : SUPPORT.email ? `mailto:${SUPPORT.email}` : '';
+  const { settings, updateSettings, logs, whatsapp } = useApp();
+  const contact = whatsapp ? `https://wa.me/${whatsapp}` : SUPPORT.whatsapp ? `https://wa.me/${SUPPORT.whatsapp}` : SUPPORT.telegram ? `https://t.me/${SUPPORT.telegram}` : SUPPORT.email ? `mailto:${SUPPORT.email}` : '';
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22 }}>
       <Title>{t('settings.title')}</Title>

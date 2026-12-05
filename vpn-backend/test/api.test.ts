@@ -4,10 +4,10 @@ import { createHmac } from 'node:crypto';
 import { openDb } from '../src/db.js';
 import { buildServer } from '../src/server.js';
 
-const KEY = 'a'.repeat(32), INT = 'i'.repeat(32), WH = 'w'.repeat(32);
+const KEY = 'a'.repeat(32), INT = 'i'.repeat(32);
 const GB = 1024 ** 3;
 let t = 1_700_000_000_000;
-const setup = () => buildServer(openDb(':memory:'), { adminKey: KEY, internalKey: INT, webhookSecret: WH, trialGb: 1, trialHours: 24, minVersion: '1.2.0', latestVersion: '1.3.0' }, () => t);
+const setup = () => buildServer(openDb(':memory:'), { adminKey: KEY, internalKey: INT, whatsapp: '237690000000', trialGb: 1, trialHours: 24, minVersion: '1.2.0', latestVersion: '1.3.0' }, () => t);
 type App = ReturnType<typeof setup>;
 const admin = { authorization: `Bearer ${KEY}` };
 
@@ -88,19 +88,20 @@ test('anti force brute sur les jetons', async () => {
   assert.equal((await d.call('POST', '/provision/activatePlan', { token: await mint(app) })).statusCode, 429);
 });
 
-test('paiement : webhook signé, idempotent', async () => {
+test('vente manuelle WhatsApp : offres, crédit par l\'admin, statistiques', async () => {
   const app = setup(); const d = await device(app);
   await app.inject({ method: 'POST', url: '/admin/plans', headers: admin, payload: { id: 'p50', name: '50 Go', gb: 50, days: 30, price: 2000 } });
-  assert.equal((await d.call('GET', '/mobile/plans')).json().plans.length, 1);
-  const co = (await d.call('POST', '/pay/checkout', { planId: 'p50', phone: '+237690000000' })).json();
-  assert.equal(co.amount, 2000);
-  const body = JSON.stringify({ ref: co.ref, status: 'success', amount: 2000 });
-  const hook = (sig?: string) => app.inject({ method: 'POST', url: '/pay/webhook', payload: body, headers: { 'content-type': 'application/json', 'x-signature': sig ?? createHmac('sha256', WH).update(body).digest('hex') } });
-  assert.equal((await hook('0'.repeat(64))).statusCode, 401);
-  assert.equal((await hook()).json().credited, true);
-  assert.equal((await hook()).json().credited, false);
+  const offers = (await d.call('GET', '/mobile/plans')).json();
+  assert.equal(offers.plans.length, 1); assert.equal(offers.whatsapp, '237690000000');
+  assert.equal((await d.call('POST', '/pay/checkout', { planId: 'p50' })).statusCode, 404); // plus de paiement en ligne
+  // l'admin reçoit le paiement par WhatsApp puis crédite l'appareil
+  assert.equal((await app.inject({ method: 'POST', url: '/admin/devices/credit', payload: { id: d.id, planId: 'p50' } })).statusCode, 401);
+  const r = await app.inject({ method: 'POST', url: '/admin/devices/credit', headers: admin, payload: { id: d.id, planId: 'p50', note: 'Orange Money 12/05' } });
+  assert.equal(r.statusCode, 200); assert.equal(r.json().plan.totalBytes, 50 * GB);
   assert.equal((await state(d)).totalBytes, 50 * GB);
-  assert.equal((await d.call('GET', `/pay/status?ref=${co.ref}`)).json().status, 'paid');
+  assert.equal((await app.inject({ url: '/admin/stats', headers: admin })).json().revenue, 2000);
+  assert.equal((await app.inject({ method: 'POST', url: '/admin/devices/credit', headers: admin, payload: { id: 'inconnu-0000', planId: 'p50' } })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: '/admin/devices/credit', headers: admin, payload: { id: d.id, planId: 'nope' } })).statusCode, 404);
 });
 
 test('revendeurs, administration, version, blocage', async () => {
