@@ -11,6 +11,7 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import Banner from './src/components/Banner';
 import Toast from './src/components/Toast';
+import TabBar from './src/components/TabBar';
 import Icon, { IconName } from './src/components/Icon';
 import { Wordmark } from './src/components/Logo';
 import { Background, Chip, T } from './src/components/Ui';
@@ -50,19 +51,7 @@ function Shell() {
         <Header />
         <Banner />
         <View style={{ flex: 1 }}><Active /></View>
-        <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: 'rgba(18,17,42,0.92)', borderTopColor: c.hairline, borderTopWidth: 1, paddingBottom: Math.max(insets.bottom, space.sm) }}>
-          {TABS.map((x) => {
-            const active = tab === x.key;
-            return (
-              <Pressable key={x.key} onPress={() => setTab(x.key)} accessibilityRole="tab" accessibilityLabel={t(x.label)} accessibilityState={{ selected: active }} style={{ flex: 1, minHeight: 60, paddingTop: 8, alignItems: 'center', gap: 3 }}>
-                <View style={{ width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? 'rgba(154,137,255,0.26)' : 'transparent' }}>
-                  <Icon name={x.icon} size={22} color={active ? '#fff' : c.faint} stroke={active ? 2.1 : 1.8} />
-                </View>
-                <T v="micro" color={active ? c.text : c.faint}>{t(x.label)}</T>
-              </Pressable>
-            );
-          })}
-        </View>
+        <TabBar tabs={TABS} active={tab} onChange={setTab} />
       </View>
       <Toast />
     </Background>
