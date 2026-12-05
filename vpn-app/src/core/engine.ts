@@ -1,4 +1,5 @@
-import { NativeModules } from 'react-native';
+import { nativeEngineReady, VpnBridge, vpnBridgeEvents } from '../../modules/vpn-bridge';
+import { buildDnsttArgs, buildSingboxConfig } from './singboxConfig';
 import { ConnectConfig, Settings, TrafficStats, VpnStatus } from './types';
 
 /**
@@ -47,14 +48,31 @@ export class MockEngine implements VpnEngine {
   onStats(cb: Listener<TrafficStats>) { return this.stats.on(cb); }
 }
 
-/**
- * À implémenter côté Android : un module natif "VpnBridge" exposant
- * connect(configJson) / disconnect(), et émettant "status" et "stats".
- * Tant qu'il n'existe pas, on retombe sur le MockEngine.
- */
-export function createEngine(): VpnEngine {
-  if ((NativeModules as any).VpnBridge) {
-    // TODO: NativeEngine basé sur NativeModules.VpnBridge + NativeEventEmitter
+/** Moteur réel : délègue au module natif Android (VpnService + sing-box [+ dnstt]). */
+export class NativeEngine implements VpnEngine {
+  private status = new Emitter<VpnStatus>();
+  private stats = new Emitter<TrafficStats>();
+  private up = 0; private down = 0;
+
+  constructor() {
+    vpnBridgeEvents?.addListener('onStatus', (e: { status: VpnStatus }) => this.status.emit(e.status));
+    vpnBridgeEvents?.addListener('onStats', (e: { up: number; down: number }) => {
+      this.up += e.up; this.down += e.down;
+      this.stats.emit({ upBps: e.up, downBps: e.down, upBytes: this.up, downBytes: this.down });
+    });
   }
-  return new MockEngine();
+  async connect(config: ConnectConfig, settings: Settings) {
+    if (!(await VpnBridge!.prepare())) throw new Error('Autorisation VPN refusée');
+    this.up = 0; this.down = 0;
+    const dns = config.server.protocol === 'dnstt' ? JSON.stringify(buildDnsttArgs(config)) : null;
+    await VpnBridge!.start(JSON.stringify(buildSingboxConfig(config, settings)), dns);
+  }
+  async disconnect() { await VpnBridge!.stop(); }
+  onStatus(cb: Listener<VpnStatus>) { return this.status.on(cb); }
+  onStats(cb: Listener<TrafficStats>) { return this.stats.on(cb); }
+}
+
+/** Moteur réel si le module natif est prêt, sinon simulation (web, Expo Go, tunnel non intégré). */
+export function createEngine(): VpnEngine {
+  return nativeEngineReady() ? new NativeEngine() : new MockEngine();
 }

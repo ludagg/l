@@ -1,0 +1,28 @@
+services:
+  api:
+    build: ../vpn-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/vpn.db
+      TRUST_PROXY: "1"
+      HOST: 0.0.0.0
+    volumes: [ "./data/api:/data" ]
+    expose: [ "8080" ]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: [ "80:80", "8443:443" ]
+    environment: { API_DOMAIN: "${API_DOMAIN}" }
+    volumes: [ "./caddy/Caddyfile:/etc/caddy/Caddyfile:ro", "./data/caddy:/data" ]
+    depends_on: [ api ]
+  sing-box:
+    build: ./sing-box
+    restart: unless-stopped
+    network_mode: host
+    volumes: [ "./sing-box/config.json:/etc/sing-box/config.json:ro" ]
+    command: [ "run", "-c", "/etc/sing-box/config.json" ]
+
+# NOTE 443 : Caddy (HTTPS de l'API) et Reality se disputent le port 443.
+# Solution recommandée : laisser Reality sur 443 et faire servir l'API par Reality en « fallback » (dest) vers Caddy sur 127.0.0.1:8443,
+# OU héberger l'API sur un second port/IP. Par défaut ici : Caddy sur 8443 (voir Caddyfile) et API_DOMAIN:8443.

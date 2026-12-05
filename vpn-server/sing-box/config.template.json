@@ -1,0 +1,26 @@
+{
+  "log": { "level": "warn" },
+  "inbounds": [
+    {
+      "type": "vless", "tag": "vless-in", "listen": "::", "listen_port": 443,
+      "users": "@@VLESS_USERS@@",
+      "tls": {
+        "enabled": true, "server_name": "@@REALITY_SNI@@",
+        "reality": { "enabled": true, "handshake": { "server": "@@REALITY_SNI@@", "server_port": 443 },
+                     "private_key": "@@REALITY_PRIVATE_KEY@@", "short_id": ["@@REALITY_SHORT_ID@@"] }
+      }
+    },
+    { "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080, "users": "@@SOCKS_USERS@@" }
+  ],
+  "outbounds": [ { "type": "direct", "tag": "direct" }, { "type": "block", "tag": "block" } ],
+  "route": {
+    "rules": [
+      { "auth_user": ["bootstrap"], "domain": ["@@API_DOMAIN@@"], "outbound": "direct" },
+      { "auth_user": ["bootstrap"], "outbound": "block" }
+    ],
+    "final": "direct"
+  },
+  "experimental": {
+    "v2ray_api": { "listen": "127.0.0.1:8081", "stats": { "enabled": true, "inbounds": ["vless-in", "socks-in"], "users": "@@STATS_USERS@@" } }
+  }
+}

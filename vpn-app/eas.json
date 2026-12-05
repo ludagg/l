@@ -1,0 +1,9 @@
+{
+  "cli": { "version": ">= 12.0.0" },
+  "build": {
+    "development": { "developmentClient": true, "distribution": "internal", "android": { "buildType": "apk" }, "env": { "EXPO_PUBLIC_API_URL": "https://api.exemple.com:8443" } },
+    "preview": { "distribution": "internal", "android": { "buildType": "apk" }, "env": { "EXPO_PUBLIC_API_URL": "https://api.exemple.com:8443" } },
+    "production": { "android": { "buildType": "app-bundle" }, "env": { "EXPO_PUBLIC_API_URL": "https://api.exemple.com:8443" } }
+  },
+  "submit": { "production": {} }
+}

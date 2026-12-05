@@ -1,0 +1,33 @@
+name: vpn-ci
+on:
+  push: { paths: ['vpn-app/**', 'vpn-backend/**', 'vpn-server/**', '.github/workflows/vpn-ci.yml'] }
+  pull_request: { paths: ['vpn-app/**', 'vpn-backend/**', 'vpn-server/**'] }
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: vpn-backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: vpn-backend/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+  app:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: vpn-app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: vpn-app/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx expo export --platform web
+        env: { EXPO_PUBLIC_API_URL: 'http://localhost:8080' }
+  server-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n vpn-server/scripts/bootstrap_new_vps.sh && bash -n vpn-server/scripts/install_timers.sh
+      - run: python3 -m py_compile vpn-server/scripts/sync_users.py vpn-server/scripts/collect_usage.py

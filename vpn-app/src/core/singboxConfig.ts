@@ -1,0 +1,33 @@
+import { ConnectConfig, Settings } from './types';
+
+/** Port local où dnstt-client écoute (il relaie vers le SOCKS du serveur à travers le DNS). */
+export const DNSTT_LOCAL_PORT = 7000;
+
+/**
+ * Configuration sing-box côté client : interface TUN (tout le trafic du téléphone),
+ * sortie VLESS Reality (mode Rapide) ou SOCKS vers dnstt-client local (mode Secours).
+ * Fonction pure : le module natif ne fait que la passer à libbox.
+ */
+export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Settings) {
+  const dns = server.protocol === 'dnstt';
+  const outbound = dns
+    ? { type: 'socks', tag: 'proxy', server: '127.0.0.1', server_port: DNSTT_LOCAL_PORT, version: '5', username: credentials.name, password: credentials.password }
+    : {
+        type: 'vless', tag: 'proxy', server: server.host, server_port: server.port, uuid: credentials.uuid, flow: 'xtls-rprx-vision',
+        tls: { enabled: true, server_name: server.params.sni, utls: { enabled: true, fingerprint: 'chrome' }, reality: { enabled: true, public_key: server.params.public_key, short_id: server.params.short_id } },
+      };
+  const rules: object[] = [{ protocol: 'dns', action: 'hijack-dns' }];
+  if (s.blockQuic) rules.push({ network: 'udp', port: 443, action: 'reject' }); // force HTTP/2 sur TCP
+  return {
+    log: { level: 'warn' },
+    dns: { servers: [{ tag: 'remote', address: 'https://1.1.1.1/dns-query', detour: 'proxy' }], final: 'remote' },
+    inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30'], auto_route: true, strict_route: s.killSwitch, stack: 'system' }],
+    outbounds: [outbound, { type: 'direct', tag: 'direct' }],
+    route: { rules, final: 'proxy', auto_detect_interface: true },
+  };
+}
+
+/** Paramètres de dnstt-client (mode Secours) : binaire/bibliothèque Go lancé par le module natif. */
+export function buildDnsttArgs({ server }: ConnectConfig) {
+  return { domain: server.params.domain, pubkey: server.params.public_key, resolver: server.params.resolver ?? '', listen: `127.0.0.1:${DNSTT_LOCAL_PORT}` };
+}

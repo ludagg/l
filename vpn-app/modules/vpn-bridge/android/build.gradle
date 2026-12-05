@@ -1,0 +1,18 @@
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'expo.modules.vpnbridge'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.vpnbridge"
+  defaultConfig { minSdkVersion 24; versionCode 1; versionName "0.1.0" }
+}
+
+dependencies {
+  // TODO (étape libbox) : ajouter le moteur sing-box compilé pour Android
+  //   implementation files('libs/libbox.aar')       // gomobile bind de github.com/sagernet/sing-box/experimental/libbox
+  // TODO (mode Secours) : dnstt-client compilé en bibliothèque Go
+  //   implementation files('libs/dnstt.aar')
+}
