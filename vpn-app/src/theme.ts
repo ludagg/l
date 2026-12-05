@@ -1,1 +1,8 @@
-export const c = { bg: '#0b0f17', card: '#151b27', border: '#232c3d', text: '#e8edf5', dim: '#8895ab', accent: '#4f8cff', ok: '#2ecc71', warn: '#f5a623', err: '#ff5c5c' };
+/** Direction « Aurore » : nuit violette, halos, verre dépoli. */
+export const c = {
+  bg: '#0b0a1f', text: '#f1f0ff', dim: '#b9b6e6',
+  glass: 'rgba(255,255,255,0.07)', glassStrong: 'rgba(255,255,255,0.12)', glassBorder: 'rgba(255,255,255,0.16)',
+  violet: '#6d4aff', violetLight: '#8f7bff', cyan: '#2bd0e0', cyanSoft: '#7ee7f2',
+  ok: '#2bd0e0', warn: '#ffb86b', err: '#ff7a8a', accent: '#8f7bff',
+};
+export const font = { regular: 'PlusJakartaSans_400Regular', semi: 'PlusJakartaSans_600SemiBold', bold: 'PlusJakartaSans_800ExtraBold' };
