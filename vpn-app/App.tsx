@@ -10,8 +10,9 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import { Background, Dim, T } from './src/components/Ui';
 import { c } from './src/theme';
 import { fmtBytes } from './src/core/format';
+import TabIcon, { TabKey } from './src/components/TabIcon';
 
-const TABS = [
+const TABS: { key: TabKey; label: string; C: React.ComponentType }[] = [
   { key: 'home', label: 'Tunnel', C: HomeScreen },
   { key: 'servers', label: 'Serveurs', C: ServersScreen },
   { key: 'plan', label: 'Forfait', C: PlanScreen },
@@ -39,12 +40,18 @@ function Shell() {
         <StatusBar style="light" />
         <Header />
         <View style={{ flex: 1 }}><Active /></View>
-        <View style={{ flexDirection: 'row', backgroundColor: c.glass, borderTopColor: c.glassBorder, borderTopWidth: 1 }}>
-          {TABS.map((t) => (
-            <Pressable key={t.key} onPress={() => setTab(t.key)} accessibilityRole="tab" accessibilityState={{ selected: tab === t.key }} style={{ flex: 1, paddingVertical: 16, alignItems: 'center' }}>
-              <T w={tab === t.key ? 'semi' : 'regular'} style={{ color: tab === t.key ? c.text : c.dim, fontSize: 12 }}>{t.label}</T>
-            </Pressable>
-          ))}
+        <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.06)', borderTopColor: c.glassBorder, borderTopWidth: 1, paddingBottom: 6 }}>
+          {TABS.map((t) => {
+            const active = tab === t.key;
+            return (
+              <Pressable key={t.key} onPress={() => setTab(t.key)} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: active }} style={{ flex: 1, paddingTop: 10, paddingBottom: 8, alignItems: 'center', gap: 4 }}>
+                <View style={{ width: 52, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? 'rgba(143,123,255,0.28)' : 'transparent' }}>
+                  <TabIcon name={t.key} color={active ? '#fff' : c.dim} />
+                </View>
+                <T w={active ? 'semi' : 'regular'} style={{ color: active ? c.text : c.dim, fontSize: 11 }}>{t.label}</T>
+              </Pressable>
+            );
+          })}
         </View>
       </SafeAreaView>
     </Background>
