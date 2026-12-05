@@ -66,3 +66,7 @@ Un forfait peut servir plusieurs appareils : `devices` sur un forfait (`POST /ad
 - Limite atteinte : plus de code (409). Le propriétaire retire un appareil (`/mobile/devices/remove`, par `ref` opaque) ; un membre peut quitter (`/mobile/devices/leave`). Le propriétaire ne peut pas quitter son forfait.
 - Les essais restent à 1 appareil. Un revendeur obtient la limite du forfait du catalogue.
 Limite connue : le quota est partagé, mais sing-box ne limite pas les connexions simultanées d'un même appareil ; la limite porte sur le nombre d'**appareils rattachés** (identifiants distincts), pas sur la copie des identifiants d'un appareil vers un autre.
+
+## Tableau de bord d'administration (`/admin-ui`)
+Page mobile, actualisée toutes les 15 s (`GET /admin/dashboard`) : appareils actifs / total et « en ligne » (trafic vu dans les 3 dernières minutes), forfaits à leur maximum d'appareils, trafic total envoi/réception et 7 derniers jours, ventes (jour, 30 jours), jetons non utilisés, forfaits qui expirent sous 3 jours (relances), serveurs et état de la collecte.
+La collecte (`vpn-server/scripts/collect_usage.py`) envoie le détail envoi/réception et un battement à chaque minute : sans battement depuis 5 minutes, le tableau de bord signale « Collecte en panne » (les quotas ne sont alors plus mis à jour).

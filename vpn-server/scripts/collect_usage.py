@@ -11,15 +11,17 @@ out = subprocess.run(['grpcurl', '-plaintext', '-import-path', os.path.join(ROOT
                      capture_output=True, text=True, timeout=20)
 if out.returncode != 0:
     raise SystemExit(out.stderr)
-totals = {}
+totals = {}   # nom -> [envoi, réception]
 for s in json.loads(out.stdout or '{}').get('stat', []):
     # nom : user>>>NOM>>>traffic>>>uplink|downlink
     parts = s['name'].split('>>>')
     if len(parts) == 4 and parts[0] == 'user':
-        totals[parts[1]] = totals.get(parts[1], 0) + int(s.get('value', 0))
-usage = [{'name': n, 'bytes': b} for n, b in totals.items() if b > 0]
-if usage:
+        t = totals.setdefault(parts[1], [0, 0])
+        t[0 if parts[3] == 'uplink' else 1] += int(s.get('value', 0))
+usage = [{'name': n, 'bytes': up + down, 'up': up, 'down': down} for n, (up, down) in totals.items() if up + down > 0]
+# Toujours envoyé, même vide : sert de battement de cœur au tableau de bord (« collecte active »)
+if True:
     req = urllib.request.Request(f'{API}/internal/usage', data=json.dumps({'usage': usage}).encode(),
                                  headers={'Authorization': f"Bearer {env['INTERNAL_KEY']}", 'content-type': 'application/json'})
     urllib.request.urlopen(req, timeout=15).read()
-    print(f'{len(usage)} utilisateurs comptabilisés')
+    if usage: print(f'{len(usage)} utilisateurs comptabilisés')

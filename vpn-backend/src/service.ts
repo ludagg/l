@@ -273,15 +273,25 @@ export class Service {
       WHERE d.blocked=0 AND o.blocked=0 AND o.expires_at > ? AND o.used_bytes < o.total_bytes ORDER BY c.name`).all(this.now()) as { name: string; uuid: string; password: string }[];
   }
   /** Consommation mesurée côté serveur : deltas en octets par utilisateur. */
-  applyUsage(usage: { name: string; bytes: number }[]): number {
+  applyUsage(usage: { name: string; bytes: number; up?: number; down?: number }[]): number {
     let n = 0;
+    const day = new Date(this.now()).toISOString().slice(0, 10);
     this.tx(() => {
+      this.db.prepare("INSERT INTO meta (k,v) VALUES ('usage_at',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(String(this.now()));   // battement : la collecte tourne
+      const seen = this.db.prepare('UPDATE devices SET up_bytes=up_bytes+?, down_bytes=down_bytes+?, last_seen=? WHERE id=(SELECT device_id FROM device_creds WHERE name=?)');
+      const daily = this.db.prepare('INSERT INTO traffic_daily (day,up,down) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET up=up+excluded.up, down=down+excluded.down');
       // Le décompte s'ajoute au forfait du propriétaire, quel que soit l'appareil du groupe qui consomme.
       const upd = this.db.prepare(`UPDATE devices SET used_bytes = MIN(used_bytes + ?, total_bytes)
         WHERE id = (SELECT COALESCE(d.owner_id, d.id) FROM device_creds c JOIN devices d ON d.id=c.device_id WHERE c.name = ?)`);
       for (const u of usage) {
         if (!Number.isFinite(u.bytes) || u.bytes < 0 || u.bytes > 1000 * GB) continue;
-        n += Number(upd.run(Math.round(u.bytes), u.name).changes);
+        const changed = Number(upd.run(Math.round(u.bytes), u.name).changes);
+        n += changed;
+        if (changed && u.bytes > 0) {
+          const up = Number.isFinite(u.up) && u.up! >= 0 && u.up! <= u.bytes ? Math.round(u.up!) : 0;   // sans détail, tout compte en réception
+          const down = Math.round(u.bytes) - up;
+          seen.run(up, down, this.now(), u.name); daily.run(day, up, down);
+        }
       }
     });
     return n;
@@ -328,6 +338,39 @@ export class Service {
   setBlocked(id: string, blocked: boolean): boolean {
     return this.db.prepare('UPDATE devices SET blocked=? WHERE id=?').run(blocked ? 1 : 0, id).changes > 0;
   }
+  /** Indicateurs du tableau de bord d'administration. */
+  dashboard() {
+    const now = this.now();
+    const one = (sql: string, ...a: (number | string)[]) => (this.db.prepare(sql).get(...a) as { n: number }).n;
+    const live = 'o.expires_at > ? AND o.used_bytes < o.total_bytes AND d.blocked=0 AND o.blocked=0';
+    const total = one('SELECT COUNT(*) n FROM devices');
+    const active = one(`SELECT COUNT(*) n FROM devices d JOIN devices o ON o.id=COALESCE(d.owner_id,d.id) WHERE ${live}`, now);
+    const online = one('SELECT COUNT(*) n FROM devices WHERE last_seen > ?', now - 3 * 60_000);
+    const tr = this.db.prepare('SELECT COALESCE(SUM(up_bytes),0) up, COALESCE(SUM(down_bytes),0) down FROM devices').get() as { up: number; down: number };
+    const days: { day: string; up: number; down: number }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const day = new Date(now - i * DAY).toISOString().slice(0, 10);
+      const r = this.db.prepare('SELECT up, down FROM traffic_daily WHERE day=?').get(day) as { up: number; down: number } | undefined;
+      days.push({ day, up: r?.up ?? 0, down: r?.down ?? 0 });
+    }
+    const dayStart = new Date(now).setUTCHours(0, 0, 0, 0);
+    const sales = (since: number) => this.db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM payments WHERE status='paid' AND paid_at>=?").get(since) as { n: number; s: number };
+    const today = sales(dayStart), month = sales(now - 30 * DAY);
+    const expiring = this.db.prepare(`SELECT id, expires_at, max_devices FROM devices WHERE owner_id IS NULL AND expires_at > ? AND expires_at < ? AND used_bytes < total_bytes AND blocked=0 ORDER BY expires_at LIMIT 20`).all(now, now + 3 * DAY) as { id: string; expires_at: number; max_devices: number }[];
+    const atLimit = (this.db.prepare('SELECT id, max_devices FROM devices WHERE owner_id IS NULL AND max_devices > 1 AND expires_at > ?').all(now) as { id: string; max_devices: number }[]).filter((o) => this.memberCount(o.id) >= o.max_devices).length;
+    const usageAt = Number((this.db.prepare("SELECT v FROM meta WHERE k='usage_at'").get() as { v: string } | undefined)?.v ?? 0);
+    const age = usageAt ? Math.round((now - usageAt) / 1000) : null;
+    return {
+      devices: { total, active, online, atLimit },
+      traffic: { up: tr.up, down: tr.down, days },
+      sales: { today: { count: today.n, amount: today.s }, month: { count: month.n, amount: month.s } },
+      tokens: { unused: one("SELECT COUNT(*) n FROM tokens WHERE status='unused'") },
+      expiring: expiring.map((e) => ({ id: e.id, expiresAt: new Date(e.expires_at).toISOString(), devices: e.max_devices })),
+      servers: this.listServers(true).map((s) => ({ id: s.id, name: s.name, protocol: s.protocol, active: !!s.active })),
+      sync: { ageSeconds: age, healthy: age !== null && age < 5 * 60 },
+    };
+  }
+
   stats() {
     const one = (sql: string, ...a: number[]) => (this.db.prepare(sql).get(...a) as { n: number }).n;
     const now = this.now();

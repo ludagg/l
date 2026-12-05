@@ -79,6 +79,9 @@ export function openDb(path: string): DatabaseSync {
       kind TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS events_idx ON events(kind, key, at);
+    -- Indicateurs du tableau de bord : dernière synchro du serveur VPN, trafic par jour
+    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS traffic_daily (day TEXT PRIMARY KEY, up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0);
     -- Codes d'appairage : le propriétaire d'un forfait y rattache d'autres appareils (limite : max_devices)
     CREATE TABLE IF NOT EXISTS links (
       hash       TEXT PRIMARY KEY,
@@ -103,6 +106,9 @@ export function openDb(path: string): DatabaseSync {
   addColumn(db, 'devices', 'owner_id', 'TEXT REFERENCES devices(id)');    // NULL = propriétaire de son forfait
   addColumn(db, 'devices', 'max_devices', 'INTEGER NOT NULL DEFAULT 1');  // appareils permis sur ce forfait, propriétaire inclus
   addColumn(db, 'devices', 'joined_at', 'INTEGER');
+  addColumn(db, 'devices', 'up_bytes', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'devices', 'down_bytes', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'devices', 'last_seen', 'INTEGER');
   addColumn(db, 'tokens', 'max_devices', 'INTEGER NOT NULL DEFAULT 1');
   addColumn(db, 'plans', 'max_devices', 'INTEGER NOT NULL DEFAULT 1');
   addColumn(db, 'tokens', 'reseller_id', 'INTEGER REFERENCES resellers(id)');

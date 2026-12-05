@@ -242,3 +242,30 @@ test('appareil à forfait unique par défaut ; appareil avec forfait actif ne pe
   await x.call('POST', '/provision/activatePlan', { token: await mint(app, 1, 30) });
   assert.equal((await state(x)).devices.max, 3);
 });
+
+test('tableau de bord : en ligne, envoi/réception, ventes, expirations, synchro', async () => {
+  const app = setup(); const a = await device(app, 'device-dashaaa1'), b = await device(app, 'device-dashbbb2');
+  const dash = async () => (await app.inject({ method: 'GET', url: '/admin/dashboard', headers: admin })).json();
+  assert.equal((await app.inject({ method: 'GET', url: '/admin/dashboard' })).statusCode, 401);
+  let d = await dash();
+  assert.equal(d.devices.total, 2); assert.equal(d.devices.active, 0); assert.equal(d.sync.healthy, false);
+  // forfait de 1 jour (expire bientôt) pour a ; vente créditée pour b
+  await a.call('POST', '/provision/activatePlan', { token: await mint(app, 5, 1) });
+  await app.inject({ method: 'POST', url: '/admin/plans', headers: admin, payload: { id: 'p5', name: 'P5', gb: 5, days: 30, price: 1500 } });
+  await app.inject({ method: 'POST', url: '/admin/devices/credit', headers: admin, payload: { id: b.id, planId: 'p5' } });
+  await app.inject({ method: 'POST', url: '/admin/servers', headers: admin, payload: { id: 'main', name: 'P', protocol: 'vless-reality', host: 'v.test', port: 443, params: {} } });
+  const ca = (await a.call('POST', '/mobile/connect', { serverId: 'main' })).json().credentials;
+  await b.call('POST', '/mobile/connect', { serverId: 'main' });
+  const ih = { authorization: `Bearer ${INT}` };
+  await app.inject({ method: 'POST', url: '/internal/usage', headers: ih, payload: { usage: [{ name: ca.name, bytes: 1000, up: 300, down: 700 }] } });
+  d = await dash();
+  assert.equal(d.devices.active, 2); assert.equal(d.devices.online, 1);
+  assert.equal(d.traffic.up, 300); assert.equal(d.traffic.down, 700); assert.equal(d.traffic.days.at(-1).up, 300);
+  assert.equal(d.sales.today.amount, 1500); assert.equal(d.sales.month.count, 1);
+  assert.equal(d.expiring.length, 1); assert.equal(d.expiring[0].id, a.id);
+  assert.equal(d.sync.healthy, true); assert.equal(d.servers[0].id, 'main');
+  t += 4 * 60_000;                                           // 4 min sans trafic : plus « en ligne », synchro encore saine
+  d = await dash(); assert.equal(d.devices.online, 0); assert.equal(d.sync.healthy, true);
+  t += 2 * 60_000;                                           // 6 min sans battement : la collecte est signalée en panne
+  assert.equal((await dash()).sync.healthy, false);
+});

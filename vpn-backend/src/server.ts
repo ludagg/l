@@ -159,7 +159,7 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     i.addHook('onRequest', async (req) => { if (!safeEq(bearer(req.headers.authorization), cfg.internalKey)) throw new HttpError(401, 'Non autorisé'); });
     i.get('/singbox-users', async () => ({ users: svc.singboxUsers() }));
     i.post('/usage', async (req) => {
-      const { usage } = (req.body ?? {}) as { usage?: { name: string; bytes: number }[] };
+      const { usage } = (req.body ?? {}) as { usage?: { name: string; bytes: number; up?: number; down?: number }[] };
       if (!Array.isArray(usage) || usage.length > 5000) throw new HttpError(400, 'usage invalide');
       return { updated: svc.applyUsage(usage.filter((u) => u && typeof u.name === 'string' && typeof u.bytes === 'number')) };
     });
@@ -202,6 +202,7 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       if (!svc.revokeToken(code)) throw new HttpError(404, 'Jeton introuvable ou déjà utilisé');
       return { ok: true };
     });
+    admin.get('/dashboard', async () => svc.dashboard());
     admin.get('/devices', async () => ({ devices: svc.listDevices() }));
     admin.post('/devices/block', async (req) => {
       const { id, blocked } = (req.body ?? {}) as { id?: string; blocked?: boolean };
