@@ -42,7 +42,7 @@ Le trafic ressemble à du HTTPS vers Amazon. Le VPS n'est jamais contacté direc
    - Cache policy **CachingDisabled**, Origin request policy **AllViewer** ; pas de WAF.
 4. Test du handshake : `curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" https://dxxxx.cloudfront.net/ws` doit répondre `101` (ou `400` de sing-box faute de vrai client : l'important est de ne pas avoir 301/403/502).
 5. Déclarer le serveur dans l'API : `protocol: "vless-ws"`, `host: "dxxxx.cloudfront.net"`, `port: 443`, `params: {"path": "/ws"}`.
-Limite : derrière CloudFront, le serveur ne voit plus l'IP réelle des clients ; les limites par IP de l'API ne s'appliquent pas à ce trafic (le quota par appareil, lui, fonctionne).
+Limites : derrière CloudFront, le serveur ne voit plus l'IP réelle des clients. Et l'app qui appelle l'API *à travers* le tunnel (tous modes) sort avec l'IP du VPS. Renseignez `TUNNEL_IPS` (IP publique du VPS) : l'API remplace alors les limites par IP par des limites par appareil (voir `vpn-backend/README.md`).
 
 ## Accès à 0 Mo : l'utilisateur « bootstrap »
 À 0 Mo, l'app ne peut pas joindre l'API (inscription, jetons) sans tunnel, et le tunnel exige des identifiants obtenus auprès de l'API.

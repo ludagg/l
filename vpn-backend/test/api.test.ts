@@ -7,7 +7,7 @@ import { buildServer } from '../src/server.js';
 const KEY = 'a'.repeat(32), INT = 'i'.repeat(32);
 const GB = 1024 ** 3;
 let t = 1_700_000_000_000;
-const setup = () => buildServer(openDb(':memory:'), { adminKey: KEY, internalKey: INT, whatsapp: '237690000000', trialGb: 1, trialHours: 24, minVersion: '1.2.0', latestVersion: '1.3.0' }, () => t);
+const setup = (extra: object = {}) => buildServer(openDb(':memory:'), { adminKey: KEY, internalKey: INT, whatsapp: '237690000000', trialGb: 1, trialHours: 24, minVersion: '1.2.0', latestVersion: '1.3.0', ...extra }, () => t);
 type App = ReturnType<typeof setup>;
 const admin = { authorization: `Bearer ${KEY}` };
 
@@ -149,4 +149,32 @@ test('migration : ancienne table servers sans « vless-ws »', async () => {
   const db = open(path);
   db.prepare("INSERT INTO servers (id,name,protocol,host,port) VALUES ('b','B','vless-ws','h',443)").run();
   assert.equal((db.prepare('SELECT COUNT(*) n FROM servers').get() as { n: number }).n, 2);
+});
+
+test('limites par IP hors tunnel : 20 inscriptions/h puis 429', async () => {
+  const app = setup();
+  for (let i = 0; i < 20; i++) await device(app, `device-direct${String(i).padStart(2, '0')}`);
+  assert.equal((await app.inject({ method: 'POST', url: '/mobile/register', payload: { deviceId: 'device-direct99' } })).statusCode, 429);
+});
+
+test('trafic via le tunnel (IP de nos serveurs) : limites par appareil, pas par IP', async () => {
+  const app = setup({ tunnelIps: ['127.0.0.1'] });
+  // 30 appareils derrière la même IP de sortie : aucun blocage (plafond global 120/h)
+  const devs = [];
+  for (let i = 0; i < 30; i++) devs.push(await device(app, `device-tunnel${String(i).padStart(2, '0')}`));
+  // essais : 4 appareils différents depuis la même IP (la limite directe est de 3/jour)
+  for (const d of devs.slice(0, 4)) assert.equal((await d.call('POST', '/mobile/trial', {})).statusCode, 200);
+  // jetons faux : l'appareil fautif est bloqué après 5 essais, les autres appareils non
+  for (let i = 0; i < 5; i++) assert.equal((await devs[10].call('POST', '/provision/activatePlan', { token: 'FAUX-FAUX-FAUX' })).statusCode, 400);
+  assert.equal((await devs[10].call('POST', '/provision/activatePlan', { token: 'FAUX-FAUX-FAUX' })).statusCode, 429);
+  assert.equal((await devs[11].call('POST', '/provision/activatePlan', { token: 'FAUX-FAUX-FAUX' })).statusCode, 400);
+});
+
+test('limite de débit par appareil : 120 requêtes par minute', async () => {
+  const app = setup(); const d = await device(app);
+  let last = 200;
+  for (let i = 0; i < 125; i++) last = (await d.call('GET', '/mobile/access-state')).statusCode;
+  assert.equal(last, 429);
+  t += 61_000;                                     // la fenêtre se vide
+  assert.equal((await d.call('GET', '/mobile/access-state')).statusCode, 200);
 });

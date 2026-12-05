@@ -47,3 +47,13 @@ curl -X POST localhost:8080/admin/servers -H "Authorization: Bearer $ADMIN_KEY" 
 - **Paiement manuel par WhatsApp** (pas d'agrégateur pour l'instant) : l'app ouvre WhatsApp avec le forfait et l'ID de l'appareil ; vous encaissez (mobile money), puis soit vous **créditez l'appareil** (`/admin-ui` > « Vente WhatsApp », ou `POST /admin/devices/credit`), soit vous envoyez un **jeton** par WhatsApp. Chaque crédit est tracé (table `payments`, note libre) et compté dans `revenue`. Un agrégateur pourra être ajouté plus tard sans changer l'app.
 - Derrière HTTPS (Caddy) avec `TRUST_PROXY=1`.
 - **Limite connue** : à 0 Mo l'app ne peut joindre cette API qu'à travers le tunnel DNS ; le premier lancement doit donc embarquer une configuration de secours (voir `docs/ARCHITECTURE.md`).
+
+## Limites d'abus
+| Situation | Inscription | Essai gratuit | Jetons faux | Requêtes |
+|---|---|---|---|---|
+| Direct (IP du client visible) | 20 / h / IP | 3 / jour / IP | 5 échecs / 10 min / IP **et** / appareil | 120 / min / appareil |
+| Via le tunnel (IP source ∈ `TUNNEL_IPS`) | 120 / h au total | 60 / jour au total | 5 échecs / 10 min / appareil ; 60 échecs / 10 min au total | 120 / min / appareil |
+
+Pourquoi : le trafic de l'app qui passe par le tunnel (Rapide, Discret via CloudFront, Secours, compte bootstrap) ressort avec l'IP de nos serveurs.
+Une limite par IP bloquerait tous les utilisateurs du tunnel dès le 4e essai gratuit. Un appareil ne peut obtenir qu'un seul essai quoi qu'il arrive (règle par appareil).
+Les requêtes signées permettent de limiter par appareil de façon fiable ; l'inscription (non signée) n'a qu'un plafond global, d'où des valeurs plus larges.

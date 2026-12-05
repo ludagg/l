@@ -9,6 +9,8 @@ export interface Config {
   trialGb: number; trialHours: number;
   minVersion?: string; latestVersion?: string; downloadUrl?: string;
   trustProxy?: boolean; corsOrigin?: string; logger?: boolean;
+  /** IP publiques de vos serveurs VPN : le trafic de l'app qui passe par le tunnel en sort avec l'une d'elles. */
+  tunnelIps?: string[];
 }
 
 declare module 'fastify' { interface FastifyRequest { rawBody?: string; deviceId?: string } }
@@ -22,11 +24,12 @@ const cmpVer = (a: string, b: string) => {
   return 0;
 };
 
-/** Limiteur d'échecs en mémoire : max `limit` échecs par clé sur `windowMs`. */
+/** Limiteur en mémoire : max `limit` événements (échecs ou requêtes) par clé sur `windowMs`. */
 class FailLimiter {
   private m = new Map<string, number[]>();
   constructor(private limit: number, private windowMs: number, private now: () => number) {}
   blocked(key: string) { return this.recent(key).length >= this.limit; }
+  hit(key: string) { this.fail(key); }
   fail(key: string) { this.m.set(key, [...this.recent(key), this.now()]); }
   private recent(key: string) { const t = this.now() - this.windowMs; const a = (this.m.get(key) ?? []).filter((x) => x > t); this.m.set(key, a); return a; }
 }
@@ -41,6 +44,13 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
   });
   const svc = new Service(db, now);
   const activateLimiter = new FailLimiter(5, 10 * 60_000, now);
+  // Trafic de l'app passant par le tunnel (modes Rapide, Discret, Secours, bootstrap) : il sort de nos serveurs,
+  // donc toutes les adresses IP se ressemblent. Les limites par IP sont alors remplacées par des limites par appareil
+  // (authentifié par signature) et un plafond global par serveur.
+  const tunnelIps = new Set((cfg.tunnelIps ?? []).map((s) => s.trim()).filter(Boolean));
+  const viaTunnel = (ip: string) => tunnelIps.has(ip.replace(/^::ffff:/, ''));
+  const tunnelActivate = new FailLimiter(60, 10 * 60_000, now);
+  const deviceRate = new FailLimiter(120, 60_000, now);   // 120 requêtes / minute / appareil
 
   // Corps JSON conservé tel quel : la signature porte sur les octets reçus.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
@@ -73,6 +83,8 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     if (!secret) throw new HttpError(401, 'Appareil inconnu');
     const expected = createHmac('sha256', secret).update(`${ts}\n${req.method}\n${req.url}\n${req.rawBody ?? ''}`).digest('hex');
     if (!safeEq(expected, sig)) throw new HttpError(401, 'Signature invalide');
+    if (deviceRate.blocked(id)) throw new HttpError(429, 'Trop de requêtes, patientez un instant');
+    deviceRate.hit(id);
     req.deviceId = id;
   };
 
@@ -83,7 +95,7 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
   app.post('/mobile/register', async (req) => {
     const { deviceId } = (req.body ?? {}) as { deviceId?: string };
     if (!isDeviceId(deviceId)) throw new HttpError(400, 'deviceId invalide');
-    return svc.register(deviceId, req.ip);
+    return svc.register(deviceId, req.ip, viaTunnel(req.ip));
   });
   app.get('/mobile/version', async (req) => {
     const v = String((req.query as { v?: string }).v ?? '0.0.0');
@@ -109,12 +121,13 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     m.post('/provision/activatePlan', async (req) => {
       const { token } = (req.body ?? {}) as { token?: string };
       if (typeof token !== 'string' || token.length < 6 || token.length > 64) throw new HttpError(400, 'Jeton invalide');
-      const keys = [`ip:${req.ip}`, `dev:${req.deviceId}`];
-      if (keys.some((k) => activateLimiter.blocked(k))) throw new HttpError(429, "Trop d'essais, réessayez plus tard");
+      const tunneled = viaTunnel(req.ip);
+      const keys = [`dev:${req.deviceId}`, ...(tunneled ? [] : [`ip:${req.ip}`])];
+      if (keys.some((k) => activateLimiter.blocked(k)) || (tunneled && tunnelActivate.blocked('all'))) throw new HttpError(429, "Trop d'essais, réessayez plus tard");
       try { return svc.activate(req.deviceId!, token); }
-      catch (e) { if (e instanceof HttpError && e.status === 400) keys.forEach((k) => activateLimiter.fail(k)); throw e; }
+      catch (e) { if (e instanceof HttpError && e.status === 400) { keys.forEach((k) => activateLimiter.fail(k)); if (tunneled) tunnelActivate.hit('all'); } throw e; }
     });
-    m.post('/mobile/trial', async (req) => svc.trial(req.deviceId!, cfg.trialGb, cfg.trialHours, req.ip));
+    m.post('/mobile/trial', async (req) => svc.trial(req.deviceId!, cfg.trialGb, cfg.trialHours, req.ip, viaTunnel(req.ip)));
     m.post('/mobile/vpn/traffic', async (req) => {
       const { upBytes, downBytes } = (req.body ?? {}) as Record<string, unknown>;
       if (typeof upBytes !== 'number' || typeof downBytes !== 'number') throw new HttpError(400, 'Volumes invalides');

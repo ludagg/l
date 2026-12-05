@@ -56,12 +56,14 @@ export class Service {
   }
 
   /** Premier enregistrement : émet le secret de signature (retourné une seule fois). */
-  register(deviceId: string, ip: string): { secret: string } {
+  register(deviceId: string, ip: string, tunneled = false): { secret: string } {
     if (this.getDevice(deviceId)) throw new HttpError(409, 'Appareil déjà enregistré');
-    if (this.hits('register', ip, 3_600_000) >= 20) throw new HttpError(429, 'Trop d\'inscriptions depuis cette adresse');
+    // Via le tunnel, l'IP est celle de nos serveurs : plafond global plus large plutôt qu'une limite par IP.
+    const key = tunneled ? 'tunnel' : ip;
+    if (this.hits('register', key, 3_600_000) >= (tunneled ? 120 : 20)) throw new HttpError(429, 'Trop d\'inscriptions depuis cette adresse');
     const secret = randomBytes(32).toString('hex');
     this.db.prepare('INSERT INTO devices (id, created_at, secret) VALUES (?,?,?)').run(deviceId, this.now(), secret);
-    this.record('register', ip);
+    this.record('register', key);
     return { secret };
   }
 
@@ -113,14 +115,15 @@ export class Service {
     });
   }
 
-  trial(deviceId: string, gb: number, hours: number, ip: string): Plan {
+  trial(deviceId: string, gb: number, hours: number, ip: string, tunneled = false): Plan {
     if (gb <= 0 || hours <= 0) throw new HttpError(404, 'Essai indisponible');
     return this.tx(() => {
       const dev = this.mustDevice(deviceId);
       if (dev.trial_used) throw new HttpError(409, 'Essai déjà utilisé');
-      if (this.hits('trial', ip, DAY) >= 3) throw new HttpError(429, 'Essai indisponible depuis cette adresse');
+      const key = tunneled ? 'tunnel' : ip;
+      if (this.hits('trial', key, DAY) >= (tunneled ? 60 : 3)) throw new HttpError(429, 'Essai indisponible depuis cette adresse');
       this.db.prepare('UPDATE devices SET trial_used = 1 WHERE id = ?').run(deviceId);
-      this.record('trial', ip);
+      this.record('trial', key);
       return this.grant(dev, Math.round(gb * GB), hours * 3_600_000);
     });
   }
