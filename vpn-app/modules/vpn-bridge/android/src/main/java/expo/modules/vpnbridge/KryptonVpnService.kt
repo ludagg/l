@@ -4,46 +4,133 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.os.Build
+import android.util.Log
+import io.nekohasekai.libbox.*
+import java.io.File
 
 /**
- * Service VPN au premier plan. SQUELETTE : le tunnel réel est à brancher (TODO libbox).
- *
- * Étapes à implémenter :
- *  1. Au ACTION_START : si "dnstt" fourni, lancer dnstt-client (bibliothèque Go) sur 127.0.0.1:7000.
- *  2. Démarrer libbox avec "config" (inbound TUN) : libbox fournit la PlatformInterface, qui appelle
- *     VpnService.Builder (addAddress, addRoute, setSession, establish) et protect(fd) pour exclure ses propres sockets.
- *  3. Relayer l'état ("connecting" -> "connected" -> "disconnected"/"error") et les débits via [listener].
- *  4. Kill switch : le champ strict_route de la config TUN + Builder.setBlocking ; reconnexion gérée côté JS.
- *  5. ACTION_STOP : fermer libbox et dnstt, stopForeground, stopSelf.
+ * Service VPN au premier plan : démarre sing-box (libbox) avec la configuration fournie par l'app (TUN + VLESS Reality
+ * ou SOCKS vers dnstt) et relaie état + débits vers JavaScript.
  */
-class KryptonVpnService : VpnService() {
+class KryptonVpnService : VpnService(), CommandServerHandler {
+  private var server: CommandServer? = null
+  private var client: CommandClient? = null
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_START -> {
-        startForeground(1, notification())
+        val config = intent.getStringExtra("config") ?: return fail("config manquante")
+        startInForeground()
         listener?.invoke("connecting", null, null)
-        // TODO: démarrer dnstt + libbox ; tant que ce n'est pas fait, on refuse proprement.
-        listener?.invoke("error", null, null)
-        stopSelf()
+        Thread { runCatching { start(config, intent.getStringExtra("dnstt")) }.onFailure { Log.e(TAG, "start", it); fail(it.message ?: "erreur") } }.start()
       }
-      ACTION_STOP -> { listener?.invoke("disconnected", null, null); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+      ACTION_STOP -> Thread { stopEverything("disconnected") }.start()
     }
     return START_NOT_STICKY
   }
 
-  private fun notification(): Notification {
+  private fun start(config: String, dnstt: String?) {
+    if (dnstt != null) startDnstt(org.json.JSONObject(dnstt))
+    setupLibbox()
+    val s = Libbox.newCommandServer(this, BoxPlatform(this))
+    server = s
+    s.start()
+    s.startOrReloadService(config, OverrideOptions())
+    listener?.invoke("connected", null, null)
+    watchTraffic()
+  }
+
+  /** Mode Secours : client dnstt local (127.0.0.1:7000) que sing-box utilise comme sortie SOCKS. */
+  private fun startDnstt(c: org.json.JSONObject) {
+    var resolver = c.optString("resolver")
+    if (resolver.isBlank()) resolver = systemDns() + ":53"   // résolveur de l'opérateur, lu AVANT l'ouverture du TUN
+    io.nekohasekai.dnsttlib.Dnsttlib.start(c.getString("domain"), c.getString("pubkey"), resolver, c.getString("listen"),
+      object : io.nekohasekai.dnsttlib.Protector { override fun protect(fd: Int) = this@KryptonVpnService.protect(fd) })
+  }
+
+  private fun systemDns(): String {
+    val cm = getSystemService(android.net.ConnectivityManager::class.java)
+    val ip = cm.getLinkProperties(cm.activeNetwork)?.dnsServers?.firstOrNull { it is java.net.Inet4Address }?.hostAddress
+    return ip ?: throw Exception("Aucun résolveur DNS système trouvé")
+  }
+
+  private fun setupLibbox() {
+    val base = filesDir.absolutePath
+    val o = SetupOptions().apply {
+      basePath = base; workingPath = File(base, "work").absolutePath; tempPath = cacheDir.absolutePath
+      commandServerListenPort = 0; commandServerSecret = ""; logMaxLines = 200; debug = false
+      fixAndroidStack = Build.VERSION.SDK_INT in 24..28
+    }
+    Libbox.setup(o)
+  }
+
+  /** Débits affichés dans l'app (information seulement : le quota réel est compté côté serveur). */
+  private fun watchTraffic() {
+    val opts = CommandClientOptions().apply { addCommand(Libbox.CommandStatus.toInt()); statusInterval = 1_000_000_000L }
+    val c = Libbox.newCommandClient(object : CommandClientHandler {
+      override fun writeStatus(m: StatusMessage) { if (m.trafficAvailable) listener?.invoke(null, m.uplink, m.downlink) }
+      override fun connected() {}
+      override fun disconnected(message: String) {}
+      override fun clearLogs() {}
+      override fun initializeClashMode(l: StringIterator, current: String) {}
+      override fun setDefaultLogLevel(level: Int) {}
+      override fun updateClashMode(m: String) {}
+      override fun writeConnectionEvents(e: ConnectionEvents) {}
+      override fun writeGroups(g: OutboundGroupIterator) {}
+      override fun writeLogs(l: LogIterator) {}
+      override fun writeOutbounds(o: OutboundGroupItemIterator) {}
+    }, opts)
+    client = c
+    runCatching { c.connect() }.onFailure { Log.w(TAG, "stats indisponibles", it) }
+  }
+
+  private fun fail(message: String): Int {
+    Log.e(TAG, message)
+    lastError = message
+    stopEverything("error")
+    return START_NOT_STICKY
+  }
+
+  @Synchronized private fun stopEverything(finalStatus: String) {
+    runCatching { client?.disconnect() }; client = null
+    runCatching { io.nekohasekai.dnsttlib.Dnsttlib.stop() }
+    runCatching { server?.closeService() }
+    runCatching { server?.close() }; server = null
+    listener?.invoke(finalStatus, null, null)
+    stopForeground(STOP_FOREGROUND_REMOVE)
+    stopSelf()
+  }
+
+  override fun onRevoke() { Thread { stopEverything("disconnected") }.start() }
+  override fun onDestroy() { runCatching { server?.close() }; super.onDestroy() }
+
+  // CommandServerHandler
+  override fun serviceStop() { Thread { stopEverything("disconnected") }.start() }
+  override fun serviceReload() {}
+  override fun getSystemProxyStatus(): SystemProxyStatus = SystemProxyStatus()
+  override fun setSystemProxyEnabled(enabled: Boolean) {}
+  override fun triggerNativeCrash() {}
+  override fun writeDebugMessage(message: String) { Log.d(TAG, message) }
+  override fun connectSSHAgent(): Int = throw Exception("non pris en charge")
+
+  private fun startInForeground() {
     val nm = getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel(CHANNEL, "VPN", NotificationManager.IMPORTANCE_LOW))
-    return Notification.Builder(this, CHANNEL).setContentTitle("Krypton est actif").setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
+    val n = Notification.Builder(this, CHANNEL).setContentTitle("Krypton est actif").setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
+    if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED) else startForeground(1, n)
   }
 
   companion object {
+    private const val TAG = "KryptonVpn"
     const val ACTION_START = "expo.modules.vpnbridge.START"
     const val ACTION_STOP = "expo.modules.vpnbridge.STOP"
     private const val CHANNEL = "vpn"
-    /** Passer à true quand libbox est intégré. */
-    const val ENGINE_AVAILABLE = false
+    /** libbox + dnstt sont embarqués (libs/libbox.aar, voir scripts/build-libbox.sh). */
+    const val ENGINE_AVAILABLE = true
+    @Volatile var lastError: String? = null
     var listener: ((status: String?, up: Long?, down: Long?) -> Unit)? = null
   }
 }

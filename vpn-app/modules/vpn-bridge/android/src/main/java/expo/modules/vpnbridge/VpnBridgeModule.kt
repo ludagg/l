@@ -9,8 +9,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * Pont JS <-> VpnService. SQUELETTE NON COMPILÉ : à valider sur un projet Android (expo prebuild).
- * Tant que libbox n'est pas intégré, isReady() renvoie false et l'app reste sur le moteur simulé.
+ * Pont JS <-> VpnService. isReady() renvoie false si le moteur n'est pas embarqué : l'app reste alors sur le moteur simulé.
  */
 class VpnBridgeModule : Module() {
   private var pendingPermission: Promise? = null
@@ -19,8 +18,7 @@ class VpnBridgeModule : Module() {
     Name("VpnBridge")
     Events("onStatus", "onStats")
 
-    // Passer à true une fois libbox (et dnstt) branchés dans KryptonVpnService.
-    Function("isReady") { KryptonVpnService.ENGINE_AVAILABLE }
+        Function("isReady") { KryptonVpnService.ENGINE_AVAILABLE }
 
     // Demande l'autorisation système VPN (boîte de dialogue Android).
     AsyncFunction("prepare") { promise: Promise ->
@@ -48,8 +46,10 @@ class VpnBridgeModule : Module() {
     }
 
     AsyncFunction("stop") {
-      val ctx = appContext.reactContext ?: return@AsyncFunction
-      ctx.startService(Intent(ctx, KryptonVpnService::class.java).setAction(KryptonVpnService.ACTION_STOP))
+      appContext.reactContext?.let { ctx ->
+        ctx.startService(Intent(ctx, KryptonVpnService::class.java).setAction(KryptonVpnService.ACTION_STOP))
+      }
+      null
     }
   }
 

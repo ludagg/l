@@ -23,3 +23,8 @@ test('options : kill switch et blocage QUIC', () => {
   assert.equal(c.inbounds[0].strict_route, true);
   assert.ok(c.route.rules.some((r: any) => r.port === 443 && r.action === 'reject'));
 });
+test('format DNS sing-box ≥ 1.14 (anciennes formes supprimées)', () => {
+  const c = buildSingboxConfig(fast, S) as any;
+  assert.equal(c.dns.servers[0].type, 'https'); assert.equal(c.dns.servers[0].server, '1.1.1.1'); assert.equal(c.dns.servers[0].address, undefined);
+  assert.equal(c.route.default_domain_resolver, 'remote');
+});

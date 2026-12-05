@@ -20,10 +20,10 @@ export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Se
   if (s.blockQuic) rules.push({ network: 'udp', port: 443, action: 'reject' }); // force HTTP/2 sur TCP
   return {
     log: { level: 'warn' },
-    dns: { servers: [{ tag: 'remote', address: 'https://1.1.1.1/dns-query', detour: 'proxy' }], final: 'remote' },
+    dns: { servers: [{ type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' }], final: 'remote' },
     inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30'], auto_route: true, strict_route: s.killSwitch, stack: 'system' }],
     outbounds: [outbound, { type: 'direct', tag: 'direct' }],
-    route: { rules, final: 'proxy', auto_detect_interface: true },
+    route: { rules, final: 'proxy', auto_detect_interface: true, default_domain_resolver: 'remote' },
   };
 }
 

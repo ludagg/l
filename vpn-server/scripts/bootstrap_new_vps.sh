@@ -36,7 +36,7 @@ if [ ! -f "$ROOT/data/reality.json" ]; then
 fi
 
 echo "== dnstt-server"
-export GOBIN=/usr/local/bin; go install www.bamsoftware.com/git/dnstt.git/dnstt-server@latest
+export GOBIN=/usr/local/bin; go install www.bamsoftware.com/git/dnstt.git/dnstt-server@v1.20260501.0
 if [ ! -f "$ROOT/data/dnstt.key" ]; then dnstt-server -gen-key -privkey-file "$ROOT/data/dnstt.key" -pubkey-file "$ROOT/data/dnstt.pub"; chmod 600 "$ROOT/data/dnstt.key"; fi
 cat > /etc/systemd/system/dnstt.service <<EOF
 [Unit]

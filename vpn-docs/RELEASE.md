@@ -2,7 +2,8 @@
 
 ## Build
 1. `cd vpn-app && npm i -g eas-cli && eas login` ; renseigner `EXPO_PUBLIC_API_URL` dans `eas.json`.
-2. APK de développement (module natif) : `eas build -p android --profile development`.
+2. Moteur natif : `ANDROID_HOME=… bash vpn-app/modules/vpn-bridge/scripts/build-libbox.sh` produit `android/libs/libbox.aar` (non versionné, 40 Mo). EAS ne le fabrique pas : construire l'APK en local (`eas build --local`) après ce script, ou ajouter l'étape au profil EAS (image avec Go et NDK).
+   APK de développement : `eas build -p android --profile development --local`.
 3. APK de test : `--profile preview`. Bundle Play Store : `--profile production`.
 4. Incrémenter `version` et `android.versionCode` dans `app.json`, puis mettre `LATEST_VERSION` (et `MIN_VERSION` pour forcer) dans l'API avec `DOWNLOAD_URL`.
 

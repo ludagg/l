@@ -1,18 +1,27 @@
 apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
-apply plugin: 'expo-module-gradle-plugin'
+apply plugin: 'maven-publish'
 
 group = 'expo.modules.vpnbridge'
 version = '0.1.0'
 
+// Expo SDK 52 : configuration standard d'un module (SDK 53+ utilise le plugin expo-module-gradle-plugin).
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useCoreDependencies()
+useExpoPublishing()
+
+def safeExtGet(prop, fallback) { rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback }
+
 android {
   namespace "expo.modules.vpnbridge"
-  defaultConfig { minSdkVersion 24; versionCode 1; versionName "0.1.0" }
+  compileSdk safeExtGet("compileSdkVersion", 34)
+  defaultConfig { minSdkVersion safeExtGet("minSdkVersion", 24); targetSdkVersion safeExtGet("targetSdkVersion", 34); versionCode 1; versionName "0.1.0" }
+  lintOptions { abortOnError false }
 }
 
 dependencies {
-  // TODO (étape libbox) : ajouter le moteur sing-box compilé pour Android
-  //   implementation files('libs/libbox.aar')       // gomobile bind de github.com/sagernet/sing-box/experimental/libbox
-  // TODO (mode Secours) : dnstt-client compilé en bibliothèque Go
-  //   implementation files('libs/dnstt.aar')
+  // sing-box (libbox) + client dnstt compilés pour Android : ../scripts/build-libbox.sh (libs/libbox.aar, non versionné).
+  implementation files('libs/libbox.aar')
 }
