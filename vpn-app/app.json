@@ -1,0 +1,2 @@
+{ "expo": { "name": "VPN App", "slug": "vpn-app", "version": "0.1.0", "orientation": "portrait",
+  "userInterfaceStyle": "dark", "android": { "package": "com.example.vpnapp" }, "web": { "bundler": "metro" } } }
