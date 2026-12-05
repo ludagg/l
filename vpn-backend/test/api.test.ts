@@ -1,77 +1,129 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { openDb } from '../src/db.js';
 import { buildServer } from '../src/server.js';
 
-const KEY = 'a'.repeat(32);
-const DEV = 'device-aaaaaaaa';
+const KEY = 'a'.repeat(32), INT = 'i'.repeat(32), WH = 'w'.repeat(32);
+const GB = 1024 ** 3;
 let t = 1_700_000_000_000;
-const setup = () => buildServer(openDb(':memory:'), { adminKey: KEY, trialGb: 1, trialHours: 24 }, () => t);
+const setup = () => buildServer(openDb(':memory:'), { adminKey: KEY, internalKey: INT, webhookSecret: WH, trialGb: 1, trialHours: 24, minVersion: '1.2.0', latestVersion: '1.3.0' }, () => t);
+type App = ReturnType<typeof setup>;
 const admin = { authorization: `Bearer ${KEY}` };
 
-async function mint(app: ReturnType<typeof setup>, gb = 10, days = 30) {
-  const r = await app.inject({ method: 'POST', url: '/admin/tokens', headers: admin, payload: { gb, days } });
-  return r.json().codes[0] as string;
+/** Appareil enregistré avec requêtes signées. */
+async function device(app: App, id = 'device-aaaaaaaa') {
+  const r = await app.inject({ method: 'POST', url: '/mobile/register', payload: { deviceId: id } });
+  assert.equal(r.statusCode, 200);
+  const secret = r.json().secret as string;
+  const call = (method: 'GET' | 'POST', url: string, body?: object) => {
+    const raw = body ? JSON.stringify(body) : '';
+    const sig = createHmac('sha256', secret).update(`${t}\n${method}\n${url}\n${raw}`).digest('hex');
+    return app.inject({ method, url, payload: raw || undefined, headers: { 'x-device': id, 'x-ts': String(t), 'x-sig': sig, ...(raw ? { 'content-type': 'application/json' } : {}) } });
+  };
+  return { id, call };
 }
+async function mint(app: App, gb = 10, days = 30) {
+  return (await app.inject({ method: 'POST', url: '/admin/tokens', headers: admin, payload: { gb, days } })).json().codes[0] as string;
+}
+const state = async (d: Awaited<ReturnType<typeof device>>) => (await d.call('GET', '/mobile/access-state')).json();
 
-test('nouvel appareil : aucun forfait', async () => {
-  const app = setup();
-  const r = await app.inject({ url: `/mobile/access-state?deviceId=${DEV}` });
-  assert.equal(r.json().active, false);
+test('signature obligatoire et vérifiée', async () => {
+  const app = setup(); const d = await device(app);
+  assert.equal((await app.inject({ url: '/mobile/access-state' })).statusCode, 401);
+  assert.equal((await app.inject({ url: '/mobile/access-state', headers: { 'x-device': d.id, 'x-ts': String(t), 'x-sig': 'x'.repeat(64) } })).statusCode, 401);
+  assert.equal((await d.call('GET', '/mobile/access-state')).statusCode, 200);
+  assert.equal((await app.inject({ method: 'POST', url: '/mobile/register', payload: { deviceId: d.id } })).statusCode, 409);
+  const stale = createHmac('sha256', 's').update('x').digest('hex');
+  assert.equal((await app.inject({ url: '/mobile/access-state', headers: { 'x-device': d.id, 'x-ts': String(t - 10 * 60_000), 'x-sig': stale } })).statusCode, 401);
 });
 
 test('activation, usage unique et cumul', async () => {
-  const app = setup();
+  const app = setup(); const a = await device(app), b = await device(app, 'device-bbbbbbbb');
   const code = await mint(app, 10, 30);
-  let r = await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: DEV, token: code.toLowerCase() } });
-  assert.equal(r.statusCode, 200);
-  assert.equal(r.json().active, true);
-  assert.equal(r.json().totalBytes, 10 * 1024 ** 3);
-  // même jeton, autre appareil : refusé
-  r = await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: 'device-bbbbbbbb', token: code } });
-  assert.equal(r.statusCode, 400);
-  // second jeton : cumul du quota
-  const code2 = await mint(app, 5, 10);
-  r = await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: DEV, token: code2 } });
-  assert.equal(r.json().totalBytes, 15 * 1024 ** 3);
+  let r = await a.call('POST', '/provision/activatePlan', { token: code.toLowerCase() });
+  assert.equal(r.json().active, true); assert.equal(r.json().totalBytes, 10 * GB);
+  assert.equal((await b.call('POST', '/provision/activatePlan', { token: code })).statusCode, 400);
+  r = await a.call('POST', '/provision/activatePlan', { token: await mint(app, 5, 10) });
+  assert.equal(r.json().totalBytes, 15 * GB);
 });
 
-test('consommation, épuisement et expiration', async () => {
-  const app = setup();
-  await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: DEV, token: await mint(app, 1, 1) } });
-  let r = await app.inject({ method: 'POST', url: '/mobile/vpn/traffic', payload: { deviceId: DEV, upBytes: 100, downBytes: 200 } });
-  assert.equal(r.statusCode, 200);
-  assert.equal((await app.inject({ url: `/mobile/access-state?deviceId=${DEV}` })).json().usedBytes, 300);
-  await app.inject({ method: 'POST', url: '/mobile/vpn/traffic', payload: { deviceId: DEV, upBytes: 0, downBytes: 2 * 1024 ** 3 } });
-  assert.equal((await app.inject({ url: `/mobile/access-state?deviceId=${DEV}` })).json().active, false);
-  r = await app.inject({ method: 'POST', url: '/mobile/vpn/traffic', payload: { deviceId: DEV, upBytes: -5, downBytes: 0 } });
-  assert.equal(r.statusCode, 400);
+test('décompte serveur, épuisement, expiration', async () => {
+  const app = setup(); const d = await device(app);
+  await d.call('POST', '/provision/activatePlan', { token: await mint(app, 1, 1) });
+  await app.inject({ method: 'POST', url: '/admin/servers', headers: admin, payload: { id: 'main', name: 'Principal', protocol: 'vless-reality', host: 'vpn.test', port: 443, params: { sni: 'x.com' } } });
+  const cfg = (await d.call('POST', '/mobile/connect', { serverId: 'main' })).json();
+  assert.equal(cfg.server.host, 'vpn.test'); assert.ok(cfg.credentials.uuid);
+  // le client ne peut pas modifier le décompte
+  await d.call('POST', '/mobile/vpn/traffic', { upBytes: 5 * GB, downBytes: 0 });
+  assert.equal((await state(d)).usedBytes, 0);
+  // le serveur VPN le peut (clé interne)
+  assert.equal((await app.inject({ method: 'POST', url: '/internal/usage', payload: { usage: [] } })).statusCode, 401);
+  const ih = { authorization: `Bearer ${INT}` };
+  assert.equal((await app.inject({ method: 'GET', url: '/internal/singbox-users', headers: ih })).json().users.length, 1);
+  await app.inject({ method: 'POST', url: '/internal/usage', headers: ih, payload: { usage: [{ name: cfg.credentials.name, bytes: 300 }] } });
+  assert.equal((await state(d)).usedBytes, 300);
+  await app.inject({ method: 'POST', url: '/internal/usage', headers: ih, payload: { usage: [{ name: cfg.credentials.name, bytes: 2 * GB }] } });
+  assert.equal((await state(d)).active, false);
+  assert.equal((await app.inject({ method: 'GET', url: '/internal/singbox-users', headers: ih })).json().users.length, 0);
+  assert.equal((await d.call('POST', '/mobile/connect', { serverId: 'main' })).statusCode, 402);
   // expiration
-  await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: 'device-cccccccc', token: await mint(app, 1, 1) } });
+  const e = await device(app, 'device-cccccccc');
+  await e.call('POST', '/provision/activatePlan', { token: await mint(app, 1, 1) });
   t += 2 * 86_400_000;
-  assert.equal((await app.inject({ url: '/mobile/access-state?deviceId=device-cccccccc' })).json().active, false);
+  assert.equal((await state(e)).active, false);
 });
 
-test('essai gratuit une seule fois', async () => {
-  const app = setup();
-  assert.equal((await app.inject({ method: 'POST', url: '/mobile/trial', payload: { deviceId: DEV } })).json().active, true);
-  assert.equal((await app.inject({ method: 'POST', url: '/mobile/trial', payload: { deviceId: DEV } })).statusCode, 409);
+test('essai gratuit : une fois par appareil, 3 par IP et par jour', async () => {
+  const app = setup(); const d = await device(app);
+  assert.equal((await d.call('POST', '/mobile/trial', {})).json().active, true);
+  assert.equal((await d.call('POST', '/mobile/trial', {})).statusCode, 409);
+  for (const id of ['device-dddddddd', 'device-eeeeeeee']) assert.equal((await (await device(app, id)).call('POST', '/mobile/trial', {})).statusCode, 200);
+  assert.equal((await (await device(app, 'device-ffffffff')).call('POST', '/mobile/trial', {})).statusCode, 429);
 });
 
-test('anti force brute : blocage après 5 échecs', async () => {
-  const app = setup();
-  for (let i = 0; i < 5; i++) await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: DEV, token: 'FAUX-FAUX-FAUX' } });
-  const r = await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: DEV, token: await mint(app) } });
-  assert.equal(r.statusCode, 429);
+test('anti force brute sur les jetons', async () => {
+  const app = setup(); const d = await device(app);
+  for (let i = 0; i < 5; i++) await d.call('POST', '/provision/activatePlan', { token: 'FAUX-FAUX-FAUX' });
+  assert.equal((await d.call('POST', '/provision/activatePlan', { token: await mint(app) })).statusCode, 429);
 });
 
-test('administration protégée, révocation', async () => {
-  const app = setup();
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/stats' })).statusCode, 401);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/stats', headers: { authorization: 'Bearer nope' } })).statusCode, 401);
-  const code = await mint(app);
-  assert.equal((await app.inject({ method: 'POST', url: '/admin/tokens/revoke', headers: admin, payload: { code } })).statusCode, 200);
-  const r = await app.inject({ method: 'POST', url: '/provision/activatePlan', payload: { deviceId: DEV, token: code } });
-  assert.equal(r.statusCode, 400);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/stats', headers: admin })).json().tokensUnused, 0);
+test('paiement : webhook signé, idempotent', async () => {
+  const app = setup(); const d = await device(app);
+  await app.inject({ method: 'POST', url: '/admin/plans', headers: admin, payload: { id: 'p50', name: '50 Go', gb: 50, days: 30, price: 2000 } });
+  assert.equal((await d.call('GET', '/mobile/plans')).json().plans.length, 1);
+  const co = (await d.call('POST', '/pay/checkout', { planId: 'p50', phone: '+237690000000' })).json();
+  assert.equal(co.amount, 2000);
+  const body = JSON.stringify({ ref: co.ref, status: 'success', amount: 2000 });
+  const hook = (sig?: string) => app.inject({ method: 'POST', url: '/pay/webhook', payload: body, headers: { 'content-type': 'application/json', 'x-signature': sig ?? createHmac('sha256', WH).update(body).digest('hex') } });
+  assert.equal((await hook('0'.repeat(64))).statusCode, 401);
+  assert.equal((await hook()).json().credited, true);
+  assert.equal((await hook()).json().credited, false);
+  assert.equal((await state(d)).totalBytes, 50 * GB);
+  assert.equal((await d.call('GET', `/pay/status?ref=${co.ref}`)).json().status, 'paid');
+});
+
+test('revendeurs, administration, version, blocage', async () => {
+  const app = setup(); const d = await device(app);
+  assert.equal((await app.inject({ url: '/admin/stats' })).statusCode, 401);
+  assert.equal((await app.inject({ url: '/admin/stats', headers: { authorization: 'Bearer nope' } })).statusCode, 401);
+  await app.inject({ method: 'POST', url: '/admin/plans', headers: admin, payload: { id: 'p10', name: '10 Go', gb: 10, days: 7, price: 500 } });
+  const rk = (await app.inject({ method: 'POST', url: '/admin/resellers', headers: admin, payload: { name: 'Boutique A' } })).json().apiKey as string;
+  const rh = { authorization: `Bearer ${rk}` };
+  const codes = (await app.inject({ method: 'POST', url: '/reseller/tokens', headers: rh, payload: { count: 3, planId: 'p10' } })).json().codes;
+  assert.equal(codes.length, 3);
+  assert.equal((await app.inject({ url: '/reseller/tokens', headers: rh })).json().tokens.length, 3);
+  assert.equal((await app.inject({ url: '/reseller/tokens', headers: admin })).statusCode, 401);
+  assert.equal((await d.call('POST', '/provision/activatePlan', { token: codes[0] })).json().totalBytes, 10 * GB);
+  // révocation
+  assert.equal((await app.inject({ method: 'POST', url: '/admin/tokens/revoke', headers: admin, payload: { code: codes[1] } })).statusCode, 200);
+  assert.equal((await d.call('POST', '/provision/activatePlan', { token: codes[1] })).statusCode, 400);
+  // version
+  assert.equal((await app.inject({ url: '/mobile/version?v=1.1.0' })).json().forceUpdate, true);
+  assert.equal((await app.inject({ url: '/mobile/version?v=1.3.0' })).json().updateAvailable, false);
+  // blocage
+  await app.inject({ method: 'POST', url: '/admin/devices/block', headers: admin, payload: { id: d.id, blocked: true } });
+  assert.equal((await d.call('GET', '/mobile/access-state')).statusCode, 403);
+  assert.equal((await app.inject({ url: '/admin/stats', headers: admin })).json().devices, 1);
+  assert.ok((await app.inject({ url: '/admin-ui' })).body.includes('Administration'));
 });

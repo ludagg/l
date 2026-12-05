@@ -1,11 +1,29 @@
-import Fastify from 'fastify';
-import { timingSafeEqual } from 'node:crypto';
+import Fastify, { FastifyRequest } from 'fastify';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { HttpError, Service, isDeviceId } from './service.js';
+import { ManualProvider, PaymentProvider } from './payments.js';
+import { ADMIN_HTML } from './ui.js';
 
-export interface Config { adminKey: string; trialGb: number; trialHours: number }
+export interface Config {
+  adminKey: string; internalKey: string; webhookSecret: string;
+  trialGb: number; trialHours: number;
+  minVersion?: string; latestVersion?: string; downloadUrl?: string;
+  trustProxy?: boolean; logger?: boolean; provider?: PaymentProvider;
+}
 
-/** Limiteur simple en mémoire : max `limit` essais ratés par clé sur `windowMs`. */
+declare module 'fastify' { interface FastifyRequest { rawBody?: string; deviceId?: string } }
+
+const safeEq = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+const bearer = (h?: string) => h?.replace(/^Bearer\s+/i, '') ?? '';
+const cmpVer = (a: string, b: string) => {
+  const p = (s: string) => s.split('.').map((n) => parseInt(n, 10) || 0);
+  const [x, y] = [p(a), p(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+};
+
+/** Limiteur d'échecs en mémoire : max `limit` échecs par clé sur `windowMs`. */
 class FailLimiter {
   private m = new Map<string, number[]>();
   constructor(private limit: number, private windowMs: number, private now: () => number) {}
@@ -15,57 +33,141 @@ class FailLimiter {
 }
 
 export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = Date.now) {
-  if (cfg.adminKey.length < 16) throw new Error('ADMIN_KEY trop courte (16 caractères minimum)');
-  const app = Fastify({ logger: false, bodyLimit: 16 * 1024 });
+  for (const [k, v] of [['ADMIN_KEY', cfg.adminKey], ['INTERNAL_KEY', cfg.internalKey], ['WEBHOOK_SECRET', cfg.webhookSecret]]) {
+    if (v.length < 16) throw new Error(`${k} trop courte (16 caractères minimum)`);
+  }
+  const app = Fastify({
+    trustProxy: cfg.trustProxy ?? false, bodyLimit: 16 * 1024,
+    logger: cfg.logger ? { level: 'info', redact: ['req.headers.authorization', 'req.headers["x-sig"]', 'req.headers["x-signature"]'] } : false,
+  });
   const svc = new Service(db, now);
-  const limiter = new FailLimiter(5, 10 * 60_000, now);
+  const provider = cfg.provider ?? new ManualProvider();
+  const activateLimiter = new FailLimiter(5, 10 * 60_000, now);
+
+  // Corps JSON conservé tel quel : la signature porte sur les octets reçus.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    req.rawBody = body as string;
+    if (!body) return done(null, {});
+    try { done(null, JSON.parse(body as string)); } catch { done(new HttpError(400, 'JSON invalide') as any, undefined); }
+  });
 
   app.setErrorHandler((err: any, _req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message });
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: 'Requête invalide' });
-    console.error(err);
+    app.log.error(err);
     return reply.code(500).send({ error: 'Erreur interne' });
   });
 
-  const needDevice = (v: unknown) => { if (!isDeviceId(v)) throw new HttpError(400, 'deviceId invalide'); return v; };
-  const isAdmin = (header: string | undefined) => {
-    const a = Buffer.from(header?.replace(/^Bearer\s+/i, '') ?? ''), b = Buffer.from(cfg.adminKey);
-    return a.length === b.length && timingSafeEqual(a, b);
+  /** Authentification appareil : HMAC-SHA256(secret, ts \n METHOD \n url \n corps), ±5 min. */
+  const deviceAuth = async (req: FastifyRequest) => {
+    const id = String(req.headers['x-device'] ?? ''), ts = Number(req.headers['x-ts']), sig = String(req.headers['x-sig'] ?? '');
+    if (!isDeviceId(id) || !Number.isFinite(ts) || !sig) throw new HttpError(401, 'Signature manquante');
+    if (Math.abs(now() - ts) > 5 * 60_000) throw new HttpError(401, 'Horloge ou requête périmée');
+    const secret = svc.getDevice(id)?.secret;
+    if (!secret) throw new HttpError(401, 'Appareil inconnu');
+    const expected = createHmac('sha256', secret).update(`${ts}\n${req.method}\n${req.url}\n${req.rawBody ?? ''}`).digest('hex');
+    if (!safeEq(expected, sig)) throw new HttpError(401, 'Signature invalide');
+    req.deviceId = id;
   };
 
   app.get('/health', async () => ({ ok: true }));
+  app.get('/admin-ui', async (_q, reply) => reply.type('text/html; charset=utf-8').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'").send(ADMIN_HTML));
 
-  // ----- API de l'application mobile -----
-  app.get('/mobile/access-state', async (req) => {
-    const { deviceId } = req.query as { deviceId?: string };
-    return svc.accessState(needDevice(deviceId));
-  });
-
-  app.post('/provision/activatePlan', async (req) => {
-    const { deviceId, token } = (req.body ?? {}) as { deviceId?: string; token?: string };
-    const id = needDevice(deviceId);
-    if (typeof token !== 'string' || token.length < 6 || token.length > 64) throw new HttpError(400, 'Jeton invalide');
-    const keys = [`ip:${req.ip}`, `dev:${id}`];
-    if (keys.some((k) => limiter.blocked(k))) throw new HttpError(429, 'Trop d\'essais, réessayez plus tard');
-    try { return svc.activate(id, token); }
-    catch (e) { if (e instanceof HttpError && e.status === 400) keys.forEach((k) => limiter.fail(k)); throw e; }
-  });
-
-  app.post('/mobile/trial', async (req) => {
+  // ----- Public (sans signature) -----
+  app.post('/mobile/register', async (req) => {
     const { deviceId } = (req.body ?? {}) as { deviceId?: string };
-    return svc.trial(needDevice(deviceId), cfg.trialGb, cfg.trialHours);
+    if (!isDeviceId(deviceId)) throw new HttpError(400, 'deviceId invalide');
+    return svc.register(deviceId, req.ip);
+  });
+  app.get('/mobile/version', async (req) => {
+    const v = String((req.query as { v?: string }).v ?? '0.0.0');
+    return { latest: cfg.latestVersion ?? null, min: cfg.minVersion ?? null, downloadUrl: cfg.downloadUrl ?? null,
+      forceUpdate: !!cfg.minVersion && cmpVer(v, cfg.minVersion) < 0, updateAvailable: !!cfg.latestVersion && cmpVer(v, cfg.latestVersion) < 0 };
   });
 
-  app.post('/mobile/vpn/traffic', async (req) => {
-    const { deviceId, upBytes, downBytes } = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof upBytes !== 'number' || typeof downBytes !== 'number') throw new HttpError(400, 'Volumes invalides');
-    svc.reportTraffic(needDevice(deviceId), upBytes, downBytes);
-    return { ok: true };
+  // ----- API mobile (signée) -----
+  app.register(async (m) => {
+    m.addHook('preHandler', deviceAuth);
+
+    m.get('/mobile/access-state', async (req) => svc.accessState(req.deviceId!));
+    m.get('/mobile/servers', async () => ({ servers: svc.listServers().map((s) => ({ id: s.id, name: s.name, protocol: s.protocol, host: s.host, port: s.port, params: s.params })) }));
+    m.get('/mobile/plans', async () => ({ plans: svc.listPlans() }));
+    m.post('/mobile/connect', async (req) => {
+      const { serverId } = (req.body ?? {}) as { serverId?: string };
+      if (typeof serverId !== 'string') throw new HttpError(400, 'serverId requis');
+      const { server, credentials } = svc.connectConfig(req.deviceId!, serverId);
+      return { server: { id: server.id, protocol: server.protocol, host: server.host, port: server.port, params: server.params }, credentials };
+    });
+
+    m.post('/provision/activatePlan', async (req) => {
+      const { token } = (req.body ?? {}) as { token?: string };
+      if (typeof token !== 'string' || token.length < 6 || token.length > 64) throw new HttpError(400, 'Jeton invalide');
+      const keys = [`ip:${req.ip}`, `dev:${req.deviceId}`];
+      if (keys.some((k) => activateLimiter.blocked(k))) throw new HttpError(429, "Trop d'essais, réessayez plus tard");
+      try { return svc.activate(req.deviceId!, token); }
+      catch (e) { if (e instanceof HttpError && e.status === 400) keys.forEach((k) => activateLimiter.fail(k)); throw e; }
+    });
+    m.post('/mobile/trial', async (req) => svc.trial(req.deviceId!, cfg.trialGb, cfg.trialHours, req.ip));
+    m.post('/mobile/vpn/traffic', async (req) => {
+      const { upBytes, downBytes } = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof upBytes !== 'number' || typeof downBytes !== 'number') throw new HttpError(400, 'Volumes invalides');
+      svc.reportTraffic(req.deviceId!, upBytes, downBytes);
+      return { ok: true };
+    });
+
+    m.post('/pay/checkout', async (req) => {
+      const { planId, phone } = (req.body ?? {}) as { planId?: string; phone?: string };
+      if (typeof planId !== 'string') throw new HttpError(400, 'planId requis');
+      if (phone !== undefined && !/^\+?[0-9]{8,15}$/.test(phone)) throw new HttpError(400, 'Numéro invalide');
+      const pay = svc.createPayment(req.deviceId!, planId);
+      const { instructions } = await provider.charge({ ...pay, phone });
+      return { ref: pay.ref, amount: pay.amount, currency: pay.currency, instructions };
+    });
+    m.get('/pay/status', async (req) => svc.paymentStatus(String((req.query as { ref?: string }).ref ?? ''), req.deviceId!));
   });
 
-  // ----- Administration (Authorization: Bearer ADMIN_KEY) -----
+  // Webhook de l'agrégateur : signature HMAC-SHA256 du corps brut (en-tête x-signature).
+  app.post('/pay/webhook', async (req) => {
+    const expected = createHmac('sha256', cfg.webhookSecret).update(req.rawBody ?? '').digest('hex');
+    if (!safeEq(expected, String(req.headers['x-signature'] ?? ''))) throw new HttpError(401, 'Signature invalide');
+    const { ref, status, amount } = (req.body ?? {}) as { ref?: string; status?: string; amount?: number };
+    if (typeof ref !== 'string') throw new HttpError(400, 'ref requise');
+    return svc.settlePayment(ref, status === 'success', typeof amount === 'number' ? amount : undefined);
+  });
+
+  // ----- Serveur VPN (clé INTERNAL_KEY) -----
+  app.register(async (i) => {
+    i.addHook('onRequest', async (req) => { if (!safeEq(bearer(req.headers.authorization), cfg.internalKey)) throw new HttpError(401, 'Non autorisé'); });
+    i.get('/singbox-users', async () => ({ users: svc.singboxUsers() }));
+    i.post('/usage', async (req) => {
+      const { usage } = (req.body ?? {}) as { usage?: { name: string; bytes: number }[] };
+      if (!Array.isArray(usage) || usage.length > 5000) throw new HttpError(400, 'usage invalide');
+      return { updated: svc.applyUsage(usage.filter((u) => u && typeof u.name === 'string' && typeof u.bytes === 'number')) };
+    });
+  }, { prefix: '/internal' });
+
+  // ----- Revendeurs (clé rk_…) -----
+  app.register(async (r) => {
+    r.decorateRequest('reseller', undefined as any);
+    r.addHook('onRequest', async (req) => {
+      const rs = svc.resellerByKey(bearer(req.headers.authorization));
+      if (!rs) throw new HttpError(401, 'Non autorisé');
+      (req as any).reseller = rs;
+    });
+    r.get('/plans', async () => ({ plans: svc.listPlans() }));
+    r.post('/tokens', async (req) => {
+      const { count = 1, planId } = (req.body ?? {}) as { count?: number; planId?: string };
+      if (!Number.isInteger(count) || count < 1 || count > 100) throw new HttpError(400, 'count: 1 à 100');
+      const plan = svc.listPlans().find((p) => p.id === planId);
+      if (!plan) throw new HttpError(404, 'Forfait introuvable');
+      return { codes: svc.createTokens(count, plan.bytes / 1024 ** 3, plan.days, `revendeur:${(req as any).reseller.name}`, (req as any).reseller.id) };
+    });
+    r.get('/tokens', async (req) => ({ tokens: svc.listTokens({ resellerId: (req as any).reseller.id }) }));
+  }, { prefix: '/reseller' });
+
+  // ----- Administration (clé ADMIN_KEY) -----
   app.register(async (admin) => {
-    admin.addHook('onRequest', async (req) => { if (!isAdmin(req.headers.authorization)) throw new HttpError(401, 'Non autorisé'); });
+    admin.addHook('onRequest', async (req) => { if (!safeEq(bearer(req.headers.authorization), cfg.adminKey)) throw new HttpError(401, 'Non autorisé'); });
 
     admin.post('/tokens', async (req) => {
       const { count = 1, gb, days, note } = (req.body ?? {}) as { count?: number; gb?: number; days?: number; note?: string };
@@ -74,12 +176,37 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       if (!Number.isInteger(days) || days! < 1 || days! > 3650) throw new HttpError(400, 'days: 1 à 3650');
       return { codes: svc.createTokens(count, gb, days!, typeof note === 'string' ? note.slice(0, 200) : undefined) };
     });
-    admin.get('/tokens', async (req) => ({ tokens: svc.listTokens((req.query as { status?: string }).status) }));
+    admin.get('/tokens', async (req) => ({ tokens: svc.listTokens({ status: (req.query as { status?: string }).status || undefined }) }));
     admin.post('/tokens/revoke', async (req) => {
       const { code } = (req.body ?? {}) as { code?: string };
       if (typeof code !== 'string') throw new HttpError(400, 'code requis');
       if (!svc.revokeToken(code)) throw new HttpError(404, 'Jeton introuvable ou déjà utilisé');
       return { ok: true };
+    });
+    admin.get('/devices', async () => ({ devices: svc.listDevices() }));
+    admin.post('/devices/block', async (req) => {
+      const { id, blocked } = (req.body ?? {}) as { id?: string; blocked?: boolean };
+      if (typeof id !== 'string' || typeof blocked !== 'boolean') throw new HttpError(400, 'id et blocked requis');
+      if (!svc.setBlocked(id, blocked)) throw new HttpError(404, 'Appareil introuvable');
+      return { ok: true };
+    });
+    admin.get('/servers', async () => ({ servers: svc.listServers(true) }));
+    admin.post('/servers', async (req) => {
+      const s = (req.body ?? {}) as any;
+      if (typeof s.id !== 'string' || !/^[a-z0-9-]{2,40}$/.test(s.id) || typeof s.name !== 'string' || typeof s.host !== 'string' || !Number.isInteger(s.port) || s.port < 1 || s.port > 65535) throw new HttpError(400, 'serveur invalide');
+      svc.upsertServer(s); return { ok: true };
+    });
+    admin.delete('/servers/:id', async (req) => { if (!svc.deleteServer((req.params as any).id)) throw new HttpError(404, 'Introuvable'); return { ok: true }; });
+    admin.get('/plans', async () => ({ plans: svc.listPlans() }));
+    admin.post('/plans', async (req) => {
+      const p = (req.body ?? {}) as any;
+      if (typeof p.id !== 'string' || typeof p.name !== 'string' || !(p.gb > 0) || !Number.isInteger(p.days) || p.days < 1 || !Number.isInteger(p.price) || p.price < 0) throw new HttpError(400, 'forfait invalide');
+      svc.upsertPlan(p); return { ok: true };
+    });
+    admin.post('/resellers', async (req) => {
+      const { name } = (req.body ?? {}) as { name?: string };
+      if (typeof name !== 'string' || !name.trim()) throw new HttpError(400, 'name requis');
+      return svc.createReseller(name.trim().slice(0, 80)); // la clé n'est affichée qu'une fois
     });
     admin.get('/stats', async () => svc.stats());
   }, { prefix: '/admin' });

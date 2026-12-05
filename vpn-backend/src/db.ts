@@ -2,6 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+function addColumn(db: DatabaseSync, table: string, col: string, def: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
 export function openDb(path: string): DatabaseSync {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -16,9 +21,16 @@ export function openDb(path: string): DatabaseSync {
       expires_at  INTEGER,
       trial_used  INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS resellers (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      name       TEXT NOT NULL,
+      key_hash   TEXT NOT NULL UNIQUE,
+      active     INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS tokens (
       hash        TEXT PRIMARY KEY,      -- sha256 du code : le code en clair n'est jamais stocké
-      hint        TEXT NOT NULL,         -- 4 derniers caractères, pour l'administration
+      hint        TEXT NOT NULL,
       bytes       INTEGER NOT NULL,
       days        INTEGER NOT NULL,
       note        TEXT,
@@ -28,6 +40,48 @@ export function openDb(path: string): DatabaseSync {
       redeemed_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS tokens_device ON tokens(device_id);
+    CREATE TABLE IF NOT EXISTS plans (
+      id       TEXT PRIMARY KEY,
+      name     TEXT NOT NULL,
+      bytes    INTEGER NOT NULL,
+      days     INTEGER NOT NULL,
+      price    INTEGER NOT NULL,           -- en plus petite unité (XAF : 1 = 1 FCFA)
+      currency TEXT NOT NULL DEFAULT 'XAF',
+      active   INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS servers (
+      id       TEXT PRIMARY KEY,
+      name     TEXT NOT NULL,
+      protocol TEXT NOT NULL CHECK (protocol IN ('vless-reality','dnstt')),
+      host     TEXT NOT NULL,
+      port     INTEGER NOT NULL,
+      params   TEXT NOT NULL DEFAULT '{}', -- JSON : sni, public_key, short_id, domaine NS, clé dnstt…
+      weight   INTEGER NOT NULL DEFAULT 1,
+      active   INTEGER NOT NULL DEFAULT 1
+    );
+    -- Identifiants de tunnel propres à chaque appareil (utilisés par sing-box pour authentifier et compter)
+    CREATE TABLE IF NOT EXISTS device_creds (
+      device_id TEXT PRIMARY KEY REFERENCES devices(id),
+      name      TEXT NOT NULL UNIQUE,      -- identifiant court, clé des statistiques sing-box
+      uuid      TEXT NOT NULL,             -- VLESS
+      password  TEXT NOT NULL              -- SOCKS (sortie du tunnel DNS)
+    );
+    CREATE TABLE IF NOT EXISTS payments (
+      ref        TEXT PRIMARY KEY,
+      device_id  TEXT NOT NULL REFERENCES devices(id),
+      plan_id    TEXT NOT NULL REFERENCES plans(id),
+      amount     INTEGER NOT NULL,
+      status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','failed')),
+      created_at INTEGER NOT NULL,
+      paid_at    INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS events (    -- limitation d'abus (inscriptions / essais par IP)
+      kind TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS events_idx ON events(kind, key, at);
   `);
+  addColumn(db, 'devices', 'secret', 'TEXT');
+  addColumn(db, 'devices', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'tokens', 'reseller_id', 'INTEGER REFERENCES resellers(id)');
   return db;
 }
