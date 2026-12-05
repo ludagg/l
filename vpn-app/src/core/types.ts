@@ -7,16 +7,17 @@ export interface Server {
   host: string;
   port: number;
   protocol: Protocol;
-  /** Paramètres propres au protocole (clé publique, domaine NS, sni…). */
+  /** Paramètres propres au protocole (sni, clé publique, domaine NS…). */
   params: Record<string, string>;
 }
 
-export interface Plan {
-  active: boolean;
-  totalBytes: number;
-  usedBytes: number;
-  expiresAt: string | null;
-}
+/** Identifiants personnels de l'appareil, délivrés par /mobile/connect. */
+export interface Credentials { name: string; uuid: string; password: string }
+export interface ConnectConfig { server: Server; credentials: Credentials }
+
+export interface Plan { active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null }
+export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string }
+export interface VersionInfo { latest: string | null; min: string | null; downloadUrl: string | null; forceUpdate: boolean; updateAvailable: boolean }
 
 export interface TrafficStats { upBps: number; downBps: number; upBytes: number; downBytes: number }
 

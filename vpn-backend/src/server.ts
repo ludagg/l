@@ -9,7 +9,7 @@ export interface Config {
   adminKey: string; internalKey: string; webhookSecret: string;
   trialGb: number; trialHours: number;
   minVersion?: string; latestVersion?: string; downloadUrl?: string;
-  trustProxy?: boolean; logger?: boolean; provider?: PaymentProvider;
+  trustProxy?: boolean; corsOrigin?: string; logger?: boolean; provider?: PaymentProvider;
 }
 
 declare module 'fastify' { interface FastifyRequest { rawBody?: string; deviceId?: string } }
@@ -50,6 +50,14 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     if (!body) return done(null, {});
     try { done(null, JSON.parse(body as string)); } catch { done(new HttpError(400, 'JSON invalide') as any, undefined); }
   });
+
+  // CORS : utile seulement pour la version web de l'app (les apps natives n'en ont pas besoin).
+  if (cfg.corsOrigin) {
+    app.addHook('onRequest', async (req, reply) => {
+      reply.header('access-control-allow-origin', cfg.corsOrigin!).header('access-control-allow-headers', 'content-type,x-device,x-ts,x-sig').header('access-control-allow-methods', 'GET,POST,OPTIONS');
+      if (req.method === 'OPTIONS') return reply.code(204).send();
+    });
+  }
 
   app.setErrorHandler((err: any, _req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message });

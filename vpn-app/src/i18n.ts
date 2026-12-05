@@ -1,0 +1,66 @@
+type Dict = Record<string, string>;
+
+const fr: Dict = {
+  'tab.home': 'Tunnel', 'tab.servers': 'Serveurs', 'tab.plan': 'Forfait', 'tab.settings': 'Réglages',
+  'status.disconnected': 'Non protégé', 'status.connecting': 'Connexion…', 'status.connected': 'Protégé', 'status.disconnecting': 'Déconnexion…', 'status.error': 'Erreur',
+  'home.tapOn': 'Touchez pour vous connecter', 'home.tapOff': 'Touchez pour vous déconnecter',
+  'mode.fast': 'Rapide', 'mode.fastSub': 'avec forfait', 'mode.dns': 'Secours', 'mode.dnsSub': 'même à 0 Mo',
+  'home.server': 'Serveur', 'home.up': 'Envoi', 'home.down': 'Réception', 'home.session': 'Session', 'home.quotaLeft': 'Quota restant',
+  'home.noPlan': 'Aucun forfait actif. Activez un jeton ou l\'essai gratuit dans l\'onglet Forfait.',
+  'home.fallbackUsed': 'Mode rapide indisponible, bascule sur le secours.',
+  'header.noPlan': 'Aucun forfait', 'header.plan': 'Forfait',
+  'servers.title': 'Serveurs', 'servers.fast': 'Rapide · nécessite un forfait', 'servers.dns': 'Secours DNS · lent, passe partout', 'servers.locked': 'Déconnectez-vous pour changer de serveur.', 'servers.empty': 'Aucun serveur disponible. Tirez pour réessayer.', 'servers.refresh': 'Actualiser',
+  'plan.title': 'Forfait', 'plan.left': 'Données restantes', 'plan.none': 'Aucun forfait actif', 'plan.expires': 'Expire le', 'plan.noExpiry': 'Sans expiration',
+  'plan.token': 'Jeton d\'activation', 'plan.tokenPh': 'XXXX-XXXX-XXXX', 'plan.paste': 'Coller', 'plan.activate': 'Activer', 'plan.activated': 'Forfait activé',
+  'plan.trial': 'Essai gratuit', 'plan.trialSub': 'Testez le service sans payer, une seule fois.', 'plan.trialBtn': 'Activer l\'essai',
+  'plan.buy': 'Acheter un forfait', 'plan.phone': 'Numéro mobile money', 'plan.pay': 'Payer', 'plan.waiting': 'En attente de confirmation du paiement…', 'plan.paid': 'Paiement reçu, forfait crédité.', 'plan.failed': 'Paiement échoué.', 'plan.noOffers': 'Aucune offre pour le moment.',
+  'plan.device': 'Identifiant de l\'appareil', 'plan.share': 'Partager', 'plan.days': 'jours',
+  'settings.title': 'Réglages', 'settings.kill': 'Kill switch', 'settings.reconnect': 'Reconnexion auto', 'settings.quic': 'Bloquer QUIC (UDP 443)', 'settings.dns': 'Secours tunnel DNS',
+  'settings.api': 'Serveur API (avancé)', 'settings.log': 'Journal', 'settings.exportLog': 'Partager le journal', 'settings.help': 'Aide', 'settings.about': 'À propos', 'settings.version': 'Version',
+  'help.q1': 'Que fait le mode Secours ?', 'help.a1': 'Il fait passer vos données dans de vraies requêtes DNS. C\'est plus lent, mais cela peut fonctionner quand votre forfait mobile est épuisé.',
+  'help.q2': 'Où obtenir un jeton ?', 'help.a2': 'Chez un revendeur, ou en achetant un forfait par mobile money dans l\'onglet Forfait.',
+  'help.q3': 'Mes données sont-elles enregistrées ?', 'help.a3': 'Nous ne gardons que le volume consommé par appareil pour gérer le forfait. Le contenu et les sites visités ne sont pas enregistrés.',
+  'help.contact': 'Contacter le support',
+  'update.force': 'Une mise à jour est obligatoire pour continuer.', 'update.avail': 'Nouvelle version disponible.', 'update.btn': 'Télécharger',
+  'net.offline': 'Pas de connexion au serveur. Les infos affichées peuvent être anciennes.',
+  'err.noServer': 'Aucun serveur disponible pour ce mode.', 'err.noPlan': 'Aucun forfait actif',
+  'ob.skip': 'Passer', 'ob.next': 'Suivant', 'ob.start': 'Commencer',
+  'ob.t1': 'Une connexion libre', 'ob.d1': 'Naviguez sans blocage, avec un trafic chiffré.',
+  'ob.t2': 'Même à 0 Mo', 'ob.d2': 'Le mode Secours passe par le DNS quand votre forfait mobile est épuisé.',
+  'ob.t3': 'Prêt en une minute', 'ob.d3': 'Essayez gratuitement, puis activez un jeton ou achetez un forfait.',
+};
+
+const en: Dict = {
+  'tab.home': 'Tunnel', 'tab.servers': 'Servers', 'tab.plan': 'Plan', 'tab.settings': 'Settings',
+  'status.disconnected': 'Not protected', 'status.connecting': 'Connecting…', 'status.connected': 'Protected', 'status.disconnecting': 'Disconnecting…', 'status.error': 'Error',
+  'home.tapOn': 'Tap to connect', 'home.tapOff': 'Tap to disconnect',
+  'mode.fast': 'Fast', 'mode.fastSub': 'with a plan', 'mode.dns': 'Backup', 'mode.dnsSub': 'even at 0 MB',
+  'home.server': 'Server', 'home.up': 'Upload', 'home.down': 'Download', 'home.session': 'Session', 'home.quotaLeft': 'Quota left',
+  'home.noPlan': 'No active plan. Activate a token or the free trial in the Plan tab.',
+  'home.fallbackUsed': 'Fast mode unavailable, switching to backup.',
+  'header.noPlan': 'No plan', 'header.plan': 'Plan',
+  'servers.title': 'Servers', 'servers.fast': 'Fast · needs a plan', 'servers.dns': 'DNS backup · slow, works anywhere', 'servers.locked': 'Disconnect to change server.', 'servers.empty': 'No server available. Pull to retry.', 'servers.refresh': 'Refresh',
+  'plan.title': 'Plan', 'plan.left': 'Data left', 'plan.none': 'No active plan', 'plan.expires': 'Expires on', 'plan.noExpiry': 'No expiry',
+  'plan.token': 'Activation token', 'plan.tokenPh': 'XXXX-XXXX-XXXX', 'plan.paste': 'Paste', 'plan.activate': 'Activate', 'plan.activated': 'Plan activated',
+  'plan.trial': 'Free trial', 'plan.trialSub': 'Try the service for free, once.', 'plan.trialBtn': 'Start trial',
+  'plan.buy': 'Buy a plan', 'plan.phone': 'Mobile money number', 'plan.pay': 'Pay', 'plan.waiting': 'Waiting for payment confirmation…', 'plan.paid': 'Payment received, plan credited.', 'plan.failed': 'Payment failed.', 'plan.noOffers': 'No offers right now.',
+  'plan.device': 'Device ID', 'plan.share': 'Share', 'plan.days': 'days',
+  'settings.title': 'Settings', 'settings.kill': 'Kill switch', 'settings.reconnect': 'Auto reconnect', 'settings.quic': 'Block QUIC (UDP 443)', 'settings.dns': 'DNS tunnel backup',
+  'settings.api': 'API server (advanced)', 'settings.log': 'Log', 'settings.exportLog': 'Share log', 'settings.help': 'Help', 'settings.about': 'About', 'settings.version': 'Version',
+  'help.q1': 'What does Backup mode do?', 'help.a1': 'It carries your data inside real DNS requests. Slower, but it may work when your mobile data is used up.',
+  'help.q2': 'Where do I get a token?', 'help.a2': 'From a reseller, or by buying a plan with mobile money in the Plan tab.',
+  'help.q3': 'Is my data recorded?', 'help.a3': 'We only keep the volume used per device to manage your plan. Content and visited sites are not recorded.',
+  'help.contact': 'Contact support',
+  'update.force': 'An update is required to continue.', 'update.avail': 'A new version is available.', 'update.btn': 'Download',
+  'net.offline': 'Cannot reach the server. Displayed info may be out of date.',
+  'err.noServer': 'No server available for this mode.', 'err.noPlan': 'No active plan',
+  'ob.skip': 'Skip', 'ob.next': 'Next', 'ob.start': 'Get started',
+  'ob.t1': 'A free connection', 'ob.d1': 'Browse without blocks, with encrypted traffic.',
+  'ob.t2': 'Even at 0 MB', 'ob.d2': 'Backup mode goes through DNS when your mobile data is used up.',
+  'ob.t3': 'Ready in a minute', 'ob.d3': 'Try it free, then activate a token or buy a plan.',
+};
+
+const lang = (() => { try { return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('fr') ? 'fr' : 'en'; } catch { return 'fr'; } })();
+const dict = lang === 'fr' ? fr : en;
+export const locale = lang;
+export const t = (key: keyof typeof fr | string): string => dict[key] ?? fr[key] ?? key;

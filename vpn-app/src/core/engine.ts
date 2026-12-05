@@ -1,5 +1,5 @@
 import { NativeModules } from 'react-native';
-import { Server, Settings, TrafficStats, VpnStatus } from './types';
+import { ConnectConfig, Settings, TrafficStats, VpnStatus } from './types';
 
 /**
  * Contrat entre l'UI et le moteur réseau. L'UI ne connaît que ceci :
@@ -7,7 +7,7 @@ import { Server, Settings, TrafficStats, VpnStatus } from './types';
  * sans toucher aux écrans.
  */
 export interface VpnEngine {
-  connect(server: Server, settings: Settings): Promise<void>;
+  connect(config: ConnectConfig, settings: Settings): Promise<void>;
   disconnect(): Promise<void>;
   onStatus(cb: (s: VpnStatus) => void): () => void;
   onStats(cb: (s: TrafficStats) => void): () => void;
