@@ -269,3 +269,69 @@ test('tableau de bord : en ligne, envoi/réception, ventes, expirations, synchro
   t += 2 * 60_000;                                           // 6 min sans battement : la collecte est signalée en panne
   assert.equal((await dash()).sync.healthy, false);
 });
+
+test('admin : liste filtrée, prolonger, remise à zéro, journal, revendeurs, VPS', async () => {
+  const app = setup(); const a = await device(app, 'device-admaaaa1'), b = await device(app, 'device-admbbbb2');
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: admin, payload });
+  const list = async (qs = '') => (await app.inject({ method: 'GET', url: `/admin/devices${qs}`, headers: admin })).json();
+  assert.equal((await app.inject({ method: 'GET', url: '/admin/devices' })).statusCode, 401);
+  await a.call('POST', '/provision/activatePlan', { token: await mint(app, 5, 7) });
+  let l = await list('?filter=active');
+  assert.equal(l.devices.length, 1); assert.equal(l.devices[0].id, a.id);
+  assert.equal((await list('?filter=none')).devices[0].id, b.id);
+  assert.equal((await list('?q=admbbbb')).devices.length, 1);
+  // prolonger : durée non autorisée refusée
+  assert.equal((await post('/admin/devices/extend', { id: a.id, days: 5 })).statusCode, 400);
+  const before = (await state(a)).expiresAt;
+  assert.equal((await post('/admin/devices/extend', { id: a.id, days: 30 })).statusCode, 200);
+  assert.ok(Date.parse((await state(a)).expiresAt) - Date.parse(before) === 30 * 86_400_000);
+  assert.equal((await post('/admin/devices/extend', { id: 'inconnu-0000', days: 7 })).statusCode, 404);
+  // remise à zéro
+  await post('/admin/servers', { id: 'main', name: 'P', protocol: 'vless-reality', host: 'v.test', port: 443, params: {} });
+  const c = (await a.call('POST', '/mobile/connect', { serverId: 'main' })).json().credentials;
+  await app.inject({ method: 'POST', url: '/internal/usage', headers: { authorization: `Bearer ${INT}` }, payload: { usage: [{ name: c.name, bytes: 2 * GB }], system: { load1: 0.5, cpus: 2, memTotal: 1000, memUsed: 400, diskTotal: 5000, diskUsed: 1000, uptime: 60 } } });
+  assert.equal((await state(a)).usedBytes, 2 * GB);
+  await post('/admin/devices/reset-quota', { id: a.id });
+  assert.equal((await state(a)).usedBytes, 0);
+  // VPS
+  const dash = (await app.inject({ method: 'GET', url: '/admin/dashboard', headers: admin })).json();
+  assert.equal(dash.system.cpus, 2); assert.equal(dash.system.memUsed, 400);
+  // revendeurs
+  await post('/admin/resellers', { name: 'Boutique Z' });
+  let rs = (await app.inject({ method: 'GET', url: '/admin/resellers', headers: admin })).json().resellers;
+  assert.equal(rs.length, 1); assert.equal(rs[0].active, 1);
+  await post('/admin/resellers/active', { id: rs[0].id, active: false });
+  rs = (await app.inject({ method: 'GET', url: '/admin/resellers', headers: admin })).json().resellers;
+  assert.equal(rs[0].active, 0);
+  // journal
+  const au = (await app.inject({ method: 'GET', url: '/admin/audit', headers: admin })).json().entries;
+  const acts = au.map((e: any) => e.action);
+  for (const x of ['device.extend', 'device.reset-quota', 'reseller.create', 'reseller.disable', 'tokens.create']) assert.ok(acts.includes(x), x);
+  assert.equal((await app.inject({ method: 'GET', url: '/admin/audit' })).statusCode, 401);
+});
+
+test('admin : plans (y compris désactivés) et sauvegarde / restauration', async () => {
+  const app = setup(); const a = await device(app, 'device-bakaaaa1');
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: admin, payload });
+  await post('/admin/plans', { id: 'p1', name: 'Un', gb: 1, days: 7, price: 500 });
+  await post('/admin/plans', { id: 'p2', name: 'Deux', gb: 2, days: 7, price: 900, active: false });
+  const plans = (await app.inject({ method: 'GET', url: '/admin/plans', headers: admin })).json().plans;
+  assert.equal(plans.length, 2);
+  await a.call('POST', '/provision/activatePlan', { token: await mint(app, 5, 30) });
+  const bk = await app.inject({ method: 'GET', url: '/admin/backup', headers: admin });
+  assert.equal(bk.statusCode, 200);
+  const data = bk.json();
+  assert.equal(data.app, 'krypton');
+  // modifications après la sauvegarde
+  await post('/admin/devices/block', { id: a.id, blocked: true });
+  await post('/admin/plans', { id: 'p3', name: 'Trois', gb: 3, days: 7, price: 1 });
+  // restauration : confirmation obligatoire, fichier invalide refusé
+  assert.equal((await post('/admin/restore', { data })).statusCode, 400);
+  assert.equal((await post('/admin/restore', { confirm: 'RESTAURER', data: { app: 'autre' } })).statusCode, 400);
+  const r = await post('/admin/restore', { confirm: 'RESTAURER', data });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal((await app.inject({ method: 'GET', url: '/admin/plans', headers: admin })).json().plans.length, 2);
+  const s = await state(a);                                  // l'appareil retrouve forfait et secret
+  assert.equal(s.active, true);
+  assert.equal((await app.inject({ method: 'POST', url: '/admin/restore', payload: { confirm: 'RESTAURER', data } })).statusCode, 401);
+});

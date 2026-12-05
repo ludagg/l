@@ -225,8 +225,8 @@ export class Service {
   }
 
   // ---------- catalogue ----------
-  listPlans(): PlanOffer[] {
-    return this.db.prepare('SELECT id,name,bytes,days,price,currency,max_devices FROM plans WHERE active=1 ORDER BY price').all() as unknown as PlanOffer[];
+  listPlans(all = false): PlanOffer[] {
+    return this.db.prepare(`SELECT id,name,bytes,days,price,currency,max_devices${all ? ',active' : ''} FROM plans ${all ? '' : 'WHERE active=1'} ORDER BY price`).all() as unknown as PlanOffer[];
   }
   upsertPlan(p: { id: string; name: string; gb: number; days: number; price: number; currency?: string; active?: boolean; maxDevices?: number }) {
     const md = p.maxDevices ?? 1;
@@ -338,6 +338,113 @@ export class Service {
   setBlocked(id: string, blocked: boolean): boolean {
     return this.db.prepare('UPDATE devices SET blocked=? WHERE id=?').run(blocked ? 1 : 0, id).changes > 0;
   }
+  // ---------- journal d'audit ----------
+  audit(actor: string, action: string, target?: string, detail?: string) {
+    this.db.prepare('INSERT INTO audit (at,actor,action,target,detail) VALUES (?,?,?,?,?)').run(this.now(), actor.slice(0, 80), action, target?.slice(0, 120) ?? null, detail?.slice(0, 300) ?? null);
+    this.db.prepare('DELETE FROM audit WHERE at < ?').run(this.now() - 180 * DAY);   // 6 mois d'historique
+  }
+  listAudit(limit = 100, before?: number) {
+    return this.db.prepare('SELECT id, at, actor, action, target, detail FROM audit WHERE (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?').all(before ?? null, before ?? null, Math.min(Math.max(limit, 1), 500));
+  }
+
+  // ---------- appareils : liste filtrée et actions ----------
+  /** Statut vu par l'administrateur, calculé sur le forfait effectif (celui du propriétaire). */
+  private deviceStatus(d: DeviceRow & { last_seen: number | null }, o: DeviceRow): 'blocked' | 'online' | 'active' | 'exhausted' | 'expired' | 'trial' | 'none' {
+    const now = this.now();
+    if (d.blocked || o.blocked) return 'blocked';
+    if (o.expires_at === null) return d.trial_used ? 'trial' : 'none';
+    if (o.expires_at <= now) return 'expired';
+    if (o.used_bytes >= o.total_bytes) return 'exhausted';
+    return d.last_seen && d.last_seen > now - 3 * 60_000 ? 'online' : 'active';
+  }
+  listDevicesAdmin(filter = 'all', q = '', limit = 100, offset = 0) {
+    const rows = this.db.prepare('SELECT * FROM devices ORDER BY COALESCE(last_seen, 0) DESC, created_at DESC').all() as unknown as (DeviceRow & { last_seen: number | null; up_bytes: number; down_bytes: number })[];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const query = q.trim().toLowerCase();
+    const out = [] as object[];
+    const counts: Record<string, number> = { all: 0 };
+    for (const d of rows) {
+      const o = (d.owner_id && byId.get(d.owner_id)) || d;
+      const status = this.deviceStatus(d, o);
+      if (query && !d.id.toLowerCase().includes(query)) continue;
+      counts.all++; counts[status] = (counts[status] ?? 0) + 1;
+      if (status === 'online') counts.active = (counts.active ?? 0) + 1;   // « actif » inclut les appareils en ligne
+      if (d.trial_used) counts.trial = (counts.trial ?? 0) + (status === 'trial' ? 0 : 1);
+      const match = filter === 'all' || filter === status || (filter === 'active' && status === 'online') || (filter === 'trial' && !!d.trial_used);
+      if (!match) continue;
+      out.push({ id: d.id, status, trial: !!d.trial_used, member: !!d.owner_id, owner_id: d.owner_id, created_at: d.created_at,
+        total_bytes: o.total_bytes, used_bytes: Math.min(o.used_bytes, o.total_bytes), expires_at: o.expires_at, max_devices: o.max_devices,
+        up_bytes: d.up_bytes, down_bytes: d.down_bytes, last_seen: d.last_seen });
+    }
+    return { devices: out.slice(offset, offset + limit), total: out.length, counts };
+  }
+  /** Prolonge le forfait du compte de l'appareil (celui du propriétaire s'il est rattaché). */
+  extendDevice(id: string, days: number): { expiresAt: string } {
+    if (![1, 3, 7, 15, 30, 90, 180, 365].includes(days)) throw new HttpError(400, 'durée non autorisée');
+    return this.tx(() => {
+      const o = this.account(this.mustDeviceAny(id));
+      const base = o.expires_at !== null && o.expires_at > this.now() ? o.expires_at : this.now();
+      const exp = base + days * DAY;
+      this.db.prepare('UPDATE devices SET expires_at=? WHERE id=?').run(exp, o.id);
+      return { expiresAt: new Date(exp).toISOString() };
+    });
+  }
+  /** Remet la consommation du forfait à zéro (geste commercial, ou erreur de décompte). */
+  resetQuota(id: string): void {
+    this.tx(() => { const o = this.account(this.mustDeviceAny(id)); this.db.prepare('UPDATE devices SET used_bytes=0 WHERE id=?').run(o.id); });
+  }
+  private mustDeviceAny(id: string): DeviceRow {
+    const d = this.getDevice(id); if (!d) throw new HttpError(404, 'Appareil introuvable'); return d;
+  }
+
+  // ---------- revendeurs ----------
+  listResellers() {
+    return this.db.prepare(`SELECT r.id, r.name, r.active, r.created_at,
+        (SELECT COUNT(*) FROM tokens t WHERE t.reseller_id=r.id) AS minted,
+        (SELECT COUNT(*) FROM tokens t WHERE t.reseller_id=r.id AND t.status='used') AS redeemed
+      FROM resellers r ORDER BY r.created_at DESC`).all();
+  }
+  setResellerActive(id: number, active: boolean): boolean {
+    return this.db.prepare('UPDATE resellers SET active=? WHERE id=?').run(active ? 1 : 0, id).changes > 0;
+  }
+
+  // ---------- état du VPS (envoyé par collect_usage.py) ----------
+  setSystem(s: Record<string, unknown>) {
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+    const clean = { load1: num(s.load1), cpus: Math.max(1, num(s.cpus)), memTotal: num(s.memTotal), memUsed: num(s.memUsed), swapTotal: num(s.swapTotal), swapUsed: num(s.swapUsed), diskTotal: num(s.diskTotal), diskUsed: num(s.diskUsed), uptime: num(s.uptime), at: this.now() };
+    this.db.prepare("INSERT INTO meta (k,v) VALUES ('system',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify(clean));
+  }
+
+  // ---------- sauvegarde / restauration (JSON) ----------
+  private static BACKUP_TABLES = ['devices', 'resellers', 'tokens', 'plans', 'servers', 'device_creds', 'payments', 'links', 'traffic_daily', 'audit'];
+  /** Export complet. Contient les secrets d'appareils et les empreintes de jetons : à conserver comme un mot de passe. */
+  backup() {
+    const tables: Record<string, unknown[]> = {};
+    for (const t of Service.BACKUP_TABLES) tables[t] = this.db.prepare(`SELECT * FROM ${t}`).all();
+    return { app: 'krypton', version: 1, at: new Date(this.now()).toISOString(), tables };
+  }
+  /** Remplace TOUTES les données par celles de la sauvegarde (transaction : tout ou rien). */
+  restore(data: any): Record<string, number> {
+    if (!data || data.app !== 'krypton' || data.version !== 1 || typeof data.tables !== 'object') throw new HttpError(400, 'Fichier de sauvegarde invalide');
+    const counts: Record<string, number> = {};
+    this.tx(() => {
+      this.db.exec('PRAGMA defer_foreign_keys = ON');
+      for (const t of [...Service.BACKUP_TABLES].reverse()) this.db.exec(`DELETE FROM ${t}`);
+      for (const t of Service.BACKUP_TABLES) {
+        const rows = data.tables[t] ?? [];
+        if (!Array.isArray(rows)) throw new HttpError(400, `table ${t} invalide`);
+        const cols = new Set((this.db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name));
+        for (const r of rows) {
+          const keys = Object.keys(r ?? {});
+          if (!keys.length || keys.some((k) => !cols.has(k)) || keys.some((k) => !['string', 'number'].includes(typeof r[k]) && r[k] !== null)) throw new HttpError(400, `ligne invalide dans ${t}`);
+          this.db.prepare(`INSERT INTO ${t} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => r[k]));
+        }
+        counts[t] = rows.length;
+      }
+    });
+    return counts;
+  }
+
   /** Indicateurs du tableau de bord d'administration. */
   dashboard() {
     const now = this.now();
@@ -368,7 +475,15 @@ export class Service {
       expiring: expiring.map((e) => ({ id: e.id, expiresAt: new Date(e.expires_at).toISOString(), devices: e.max_devices })),
       servers: this.listServers(true).map((s) => ({ id: s.id, name: s.name, protocol: s.protocol, active: !!s.active })),
       sync: { ageSeconds: age, healthy: age !== null && age < 5 * 60 },
+      system: this.systemInfo(),
     };
+  }
+
+  private systemInfo() {
+    const raw = (this.db.prepare("SELECT v FROM meta WHERE k='system'").get() as { v: string } | undefined)?.v;
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Record<string, number>;
+    return { ...s, ageSeconds: Math.round((this.now() - s.at) / 1000) };
   }
 
   stats() {

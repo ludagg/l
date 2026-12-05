@@ -82,6 +82,16 @@ export function openDb(path: string): DatabaseSync {
     -- Indicateurs du tableau de bord : dernière synchro du serveur VPN, trafic par jour
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS traffic_daily (day TEXT PRIMARY KEY, up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0);
+    -- Journal d'audit des actions d'administration et de revente
+    CREATE TABLE IF NOT EXISTS audit (
+      id     INTEGER PRIMARY KEY AUTOINCREMENT,
+      at     INTEGER NOT NULL,
+      actor  TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target TEXT,
+      detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
     -- Codes d'appairage : le propriétaire d'un forfait y rattache d'autres appareils (limite : max_devices)
     CREATE TABLE IF NOT EXISTS links (
       hash       TEXT PRIMARY KEY,

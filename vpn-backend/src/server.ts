@@ -159,7 +159,8 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     i.addHook('onRequest', async (req) => { if (!safeEq(bearer(req.headers.authorization), cfg.internalKey)) throw new HttpError(401, 'Non autorisé'); });
     i.get('/singbox-users', async () => ({ users: svc.singboxUsers() }));
     i.post('/usage', async (req) => {
-      const { usage } = (req.body ?? {}) as { usage?: { name: string; bytes: number; up?: number; down?: number }[] };
+      const { usage, system } = (req.body ?? {}) as { usage?: { name: string; bytes: number; up?: number; down?: number }[]; system?: Record<string, unknown> };
+      if (system && typeof system === 'object') svc.setSystem(system);
       if (!Array.isArray(usage) || usage.length > 5000) throw new HttpError(400, 'usage invalide');
       return { updated: svc.applyUsage(usage.filter((u) => u && typeof u.name === 'string' && typeof u.bytes === 'number')) };
     });
@@ -179,7 +180,9 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       if (!Number.isInteger(count) || count < 1 || count > 100) throw new HttpError(400, 'count: 1 à 100');
       const plan = svc.listPlans().find((p) => p.id === planId);
       if (!plan) throw new HttpError(404, 'Forfait introuvable');
-      return { codes: svc.createTokens(count, plan.bytes / 1024 ** 3, plan.days, `revendeur:${(req as any).reseller.name}`, (req as any).reseller.id, plan.max_devices) };
+      const codes = svc.createTokens(count, plan.bytes / 1024 ** 3, plan.days, `revendeur:${(req as any).reseller.name}`, (req as any).reseller.id, plan.max_devices);
+      svc.audit(`revendeur:${(req as any).reseller.name}`, 'tokens.create', plan.id, `${count} jeton(s)`);
+      return { codes };
     });
     r.get('/tokens', async (req) => ({ tokens: svc.listTokens({ resellerId: (req as any).reseller.id }) }));
   }, { prefix: '/reseller' });
@@ -193,21 +196,39 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       if (!Number.isInteger(count) || count < 1 || count > 500) throw new HttpError(400, 'count: 1 à 500');
       if (typeof gb !== 'number' || gb <= 0 || gb > 10_000) throw new HttpError(400, 'gb invalide');
       if (!Number.isInteger(days) || days! < 1 || days! > 3650) throw new HttpError(400, 'days: 1 à 3650');
-      return { codes: svc.createTokens(count, gb, days!, typeof note === 'string' ? note.slice(0, 200) : undefined, undefined, devices) };
+      const codes = svc.createTokens(count, gb, days!, typeof note === 'string' ? note.slice(0, 200) : undefined, undefined, devices);
+      svc.audit('admin', 'tokens.create', undefined, `${count} × ${gb} Go · ${days} j · ${devices} appareil(s)${typeof note === 'string' && note ? ' · ' + note.slice(0, 60) : ''}`);
+      return { codes };
     });
     admin.get('/tokens', async (req) => ({ tokens: svc.listTokens({ status: (req.query as { status?: string }).status || undefined }) }));
     admin.post('/tokens/revoke', async (req) => {
       const { code } = (req.body ?? {}) as { code?: string };
       if (typeof code !== 'string') throw new HttpError(400, 'code requis');
       if (!svc.revokeToken(code)) throw new HttpError(404, 'Jeton introuvable ou déjà utilisé');
+      svc.audit('admin', 'tokens.revoke', '…' + code.slice(-4));
       return { ok: true };
     });
     admin.get('/dashboard', async () => svc.dashboard());
-    admin.get('/devices', async () => ({ devices: svc.listDevices() }));
+    admin.get('/devices', async (req) => {
+      const q = req.query as { filter?: string; q?: string; limit?: string; offset?: string };
+      const filter = ['all', 'online', 'active', 'expired', 'exhausted', 'blocked', 'trial', 'none'].includes(q.filter ?? '') ? q.filter! : 'all';
+      return svc.listDevicesAdmin(filter, String(q.q ?? '').slice(0, 64), Math.min(Number(q.limit) || 50, 200), Math.max(Number(q.offset) || 0, 0));
+    });
+    admin.post('/devices/extend', async (req) => {
+      const { id, days } = (req.body ?? {}) as { id?: string; days?: number };
+      if (typeof id !== 'string' || typeof days !== 'number') throw new HttpError(400, 'id et days requis');
+      const r = svc.extendDevice(id.trim(), days); svc.audit('admin', 'device.extend', id, `+${days} j`); return r;
+    });
+    admin.post('/devices/reset-quota', async (req) => {
+      const { id } = (req.body ?? {}) as { id?: string };
+      if (typeof id !== 'string') throw new HttpError(400, 'id requis');
+      svc.resetQuota(id.trim()); svc.audit('admin', 'device.reset-quota', id); return { ok: true };
+    });
     admin.post('/devices/block', async (req) => {
       const { id, blocked } = (req.body ?? {}) as { id?: string; blocked?: boolean };
       if (typeof id !== 'string' || typeof blocked !== 'boolean') throw new HttpError(400, 'id et blocked requis');
       if (!svc.setBlocked(id, blocked)) throw new HttpError(404, 'Appareil introuvable');
+      svc.audit('admin', blocked ? 'device.block' : 'device.unblock', id);
       return { ok: true };
     });
     // Vente manuelle (WhatsApp) : crédite directement l'appareil, sans jeton.
@@ -215,25 +236,47 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       const { id, planId, note } = (req.body ?? {}) as { id?: string; planId?: string; note?: string };
       if (typeof id !== 'string' || typeof planId !== 'string') throw new HttpError(400, 'id et planId requis');
       const r = svc.creditDevice(id.trim(), planId, typeof note === 'string' ? note.slice(0, 200) : undefined);
+      svc.audit('admin', 'device.credit', id, `${planId} · ${r.ref}`);
       return { ok: true, ref: r.ref, plan: r.plan };
     });
     admin.get('/servers', async () => ({ servers: svc.listServers(true) }));
     admin.post('/servers', async (req) => {
       const s = (req.body ?? {}) as any;
       if (typeof s.id !== 'string' || !/^[a-z0-9-]{2,40}$/.test(s.id) || typeof s.name !== 'string' || typeof s.host !== 'string' || !Number.isInteger(s.port) || s.port < 1 || s.port > 65535) throw new HttpError(400, 'serveur invalide');
-      svc.upsertServer(s); return { ok: true };
+      svc.upsertServer(s); svc.audit('admin', 'server.upsert', s.id, `${s.protocol} ${s.host}:${s.port}`); return { ok: true };
     });
-    admin.delete('/servers/:id', async (req) => { if (!svc.deleteServer((req.params as any).id)) throw new HttpError(404, 'Introuvable'); return { ok: true }; });
-    admin.get('/plans', async () => ({ plans: svc.listPlans() }));
+    admin.delete('/servers/:id', async (req) => { if (!svc.deleteServer((req.params as any).id)) throw new HttpError(404, 'Introuvable'); svc.audit('admin', 'server.delete', (req.params as any).id); return { ok: true }; });
+    admin.get('/plans', async () => ({ plans: svc.listPlans(true) }));
     admin.post('/plans', async (req) => {
       const p = (req.body ?? {}) as any;
       if (typeof p.id !== 'string' || typeof p.name !== 'string' || !(p.gb > 0) || !Number.isInteger(p.days) || p.days < 1 || !Number.isInteger(p.price) || p.price < 0) throw new HttpError(400, 'forfait invalide');
-      svc.upsertPlan({ ...p, maxDevices: p.devices ?? p.maxDevices }); return { ok: true };
+      svc.upsertPlan({ ...p, maxDevices: p.devices ?? p.maxDevices }); svc.audit('admin', 'plan.upsert', p.id, `${p.gb} Go · ${p.days} j · ${p.price}${p.active === false ? ' · désactivé' : ''}`); return { ok: true };
     });
     admin.post('/resellers', async (req) => {
       const { name } = (req.body ?? {}) as { name?: string };
       if (typeof name !== 'string' || !name.trim()) throw new HttpError(400, 'name requis');
-      return svc.createReseller(name.trim().slice(0, 80)); // la clé n'est affichée qu'une fois
+      const r = svc.createReseller(name.trim().slice(0, 80)); // la clé n'est affichée qu'une fois
+      svc.audit('admin', 'reseller.create', name.trim().slice(0, 80)); return r;
+    });
+    admin.get('/resellers', async () => ({ resellers: svc.listResellers() }));
+    admin.post('/resellers/active', async (req) => {
+      const { id, active } = (req.body ?? {}) as { id?: number; active?: boolean };
+      if (!Number.isInteger(id) || typeof active !== 'boolean') throw new HttpError(400, 'id et active requis');
+      if (!svc.setResellerActive(id!, active)) throw new HttpError(404, 'Revendeur introuvable');
+      svc.audit('admin', active ? 'reseller.enable' : 'reseller.disable', String(id)); return { ok: true };
+    });
+    admin.get('/audit', async (req) => {
+      const q = req.query as { limit?: string; before?: string };
+      return { entries: svc.listAudit(Number(q.limit) || 100, q.before ? Number(q.before) : undefined) };
+    });
+    admin.get('/backup', async (req, reply) => {
+      svc.audit('admin', 'backup.export');
+      reply.header('content-disposition', 'attachment; filename="krypton-backup.json"'); return svc.backup();
+    });
+    admin.post('/restore', { bodyLimit: 50 * 1024 * 1024 }, async (req) => {
+      const { confirm, data } = (req.body ?? {}) as { confirm?: string; data?: unknown };
+      if (confirm !== 'RESTAURER') throw new HttpError(400, 'confirmation requise : "RESTAURER"');
+      const counts = svc.restore(data); svc.audit('admin', 'backup.restore', undefined, JSON.stringify(counts)); return { ok: true, counts };
     });
     admin.get('/stats', async () => svc.stats());
   }, { prefix: '/admin' });

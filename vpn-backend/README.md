@@ -70,3 +70,10 @@ Limite connue : le quota est partagé, mais sing-box ne limite pas les connexion
 ## Tableau de bord d'administration (`/admin-ui`)
 Page mobile, actualisée toutes les 15 s (`GET /admin/dashboard`) : appareils actifs / total et « en ligne » (trafic vu dans les 3 dernières minutes), forfaits à leur maximum d'appareils, trafic total envoi/réception et 7 derniers jours, ventes (jour, 30 jours), jetons non utilisés, forfaits qui expirent sous 3 jours (relances), serveurs et état de la collecte.
 La collecte (`vpn-server/scripts/collect_usage.py`) envoie le détail envoi/réception et un battement à chaque minute : sans battement depuis 5 minutes, le tableau de bord signale « Collecte en panne » (les quotas ne sont alors plus mis à jour).
+
+### Gestion depuis la console (bouton « Listes »)
+- **Appareils** : filtres (en ligne, actif, expiré, épuisé, bloqué, essai, sans forfait) avec compteurs, recherche par ID, et par appareil : prolonger (`POST /admin/devices/extend`, durées 1/3/7/15/30/90/180/365 j), remettre la consommation à zéro (`/admin/devices/reset-quota`), créditer, bloquer. `GET /admin/devices?filter=&q=&limit=&offset=`.
+- **Journal** (`GET /admin/audit`) : qui a fait quoi (jetons, crédits, blocages, forfaits, serveurs, revendeurs, sauvegardes). Les secrets n'y figurent jamais.
+- **État du VPS** : `collect_usage.py` envoie charge, mémoire, swap, disque et uptime avec chaque collecte ; affiché dans le tableau de bord (jauges orange > 75 %, rouge > 90 %).
+- **Forfaits et revendeurs** : créer / modifier / masquer un forfait (`GET/POST /admin/plans`), créer, désactiver ou réactiver un revendeur (`GET /admin/resellers`, `POST /admin/resellers/active`).
+- **Sauvegarde** : `GET /admin/backup` (JSON complet, contient les secrets d'appareils : à garder comme un mot de passe) et `POST /admin/restore` (`{confirm:"RESTAURER", data}`, remplace tout, transaction tout-ou-rien). Pensez à une copie hors du VPS.

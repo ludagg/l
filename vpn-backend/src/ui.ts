@@ -44,6 +44,11 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 .sheet h2{margin:0 0 6px}pre{white-space:pre-wrap;word-break:break-all;background:#080a1a;border:1px solid var(--line);padding:12px;border-radius:12px;max-height:50vh;overflow:auto;font-size:13px}
 .msg{min-height:20px;margin:6px 0;color:var(--dim)}.msg.err{color:var(--err)}.msg.ok{color:var(--ok)}
 #login{margin-top:60px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}.tabs button,.fl button{white-space:nowrap;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:#12162f;color:var(--dim);font:600 14px system-ui;cursor:pointer}
+.tabs button.on,.fl button.on{color:var(--txt);border-color:var(--cy);background:rgba(43,208,224,.12)}.fl{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px}
+.mini{min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#12162f;color:var(--txt);font:600 13px system-ui;cursor:pointer}.mini.err{color:var(--err)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.meter{height:6px;border-radius:4px;background:#1a1d3b;overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--vi),var(--cy))}.meter i.hi{background:var(--warn)}.meter i.max{background:var(--err)}
+.dev{padding:12px 0;border-top:1px solid var(--line)}.dev:first-child{border-top:0}.ent{padding:8px 0;border-top:1px solid var(--line);font-size:14px}.ent small{display:block;color:var(--dim)}
 </style>
 <main>
 <div id="login" class="card"><h2 style="margin-top:0">Krypton · Administration</h2><p class="sub">Entrez la clé d'administration (ADMIN_KEY).</p>
@@ -69,6 +74,8 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 
 <div class="card"><h3>À relancer (expirent sous 3 jours)</h3><div id="exp" style="margin-top:8px"></div></div>
 
+<div class="card"><h3>État du VPS</h3><div id="vps" style="margin-top:8px"></div></div>
+
 <div class="card"><h3>Serveurs et collecte</h3><div style="margin:8px 0"><span class="chip" id="syn">–</span></div><div id="srv"></div></div>
 </div>
 </main>
@@ -83,11 +90,33 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 <input id="cid" placeholder="ID appareil (collé depuis WhatsApp)"><select id="cplan"></select><div class="msg" id="cmsg"></div>
 <div class="actions"><button class="btn main" id="credit">Créditer</button><button class="btn" data-close>Fermer</button></div></div></div>
 
-<div class="sheet" id="shMore"><div><h2>Listes et actions</h2>
-<div class="actions"><button class="btn" data-list="devices">Appareils</button><button class="btn" data-list="tokens">Jetons</button><button class="btn" data-list="servers">Serveurs</button><button class="btn" data-list="plans">Forfaits</button></div>
-<pre id="list">Choisissez une liste.</pre>
-<h2 style="margin-top:14px">Révoquer / bloquer</h2><input id="rv" placeholder="Code du jeton ou ID appareil">
-<div class="actions"><button class="btn" id="rvTok">Révoquer le jeton</button><button class="btn" id="blk">Bloquer</button><button class="btn" id="unb">Débloquer</button></div><div class="msg" id="rmsg"></div>
+<div class="sheet" id="shMore"><div><h2>Gestion</h2>
+<div class="tabs" id="tabs"><button data-tab="devices" class="on">Appareils</button><button data-tab="plans">Forfaits</button><button data-tab="resellers">Revendeurs</button><button data-tab="audit">Journal</button><button data-tab="data">Données</button></div>
+
+<div id="tab-devices"><input id="dq" placeholder="Rechercher un ID appareil" autocomplete="off"><div class="fl" id="dfl"></div><div id="dlist"></div><div class="msg" id="dmsg"></div></div>
+
+<div id="tab-plans" hidden><div id="plist"></div>
+<h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Ajouter / modifier un forfait</h3>
+<div class="grid2"><label>Identifiant<input id="pid" placeholder="p10"></label><label>Nom<input id="pname" placeholder="10 Go"></label>
+<label>Données (Go)<input id="pgb" type="number" min="0.1" step="0.1" value="10"></label><label>Durée (jours)<input id="pdays" type="number" min="1" value="30"></label>
+<label>Prix (FCFA)<input id="pprice" type="number" min="0" value="1000"></label><label>Appareils<input id="pdev" type="number" min="1" max="10" value="1"></label></div>
+<label style="display:flex;gap:8px;align-items:center"><input id="pact" type="checkbox" checked style="width:auto;min-height:0">Proposé à la vente</label>
+<div class="msg" id="pmsg"></div><div class="actions"><button class="btn main" id="psave">Enregistrer</button></div></div>
+
+<div id="tab-resellers" hidden><div id="rlist"></div>
+<h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Nouveau revendeur</h3><input id="rname" placeholder="Nom de la boutique">
+<div class="msg" id="rsmsg"></div><pre id="rkey" hidden></pre><div class="actions"><button class="btn main" id="rcreate">Créer</button></div></div>
+
+<div id="tab-audit" hidden><div id="alist"></div></div>
+
+<div id="tab-data" hidden>
+<h3 style="color:var(--dim);font-weight:500;margin:6px 0">Jeton</h3><input id="rv" placeholder="Code du jeton à révoquer"><div class="actions"><button class="btn" id="rvTok">Révoquer le jeton</button></div><div class="msg" id="rmsg"></div>
+<h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Sauvegarde</h3><p class="sub">Le fichier contient les secrets d'appareils : gardez-le comme un mot de passe.</p>
+<div class="actions"><button class="btn main" id="bkExp">Télécharger la sauvegarde</button></div>
+<h3 style="color:var(--err);font-weight:500;margin:14px 0 4px">Restaurer</h3><p class="sub">Remplace TOUTES les données actuelles. Tapez RESTAURER pour confirmer.</p>
+<input type="file" id="bkFile" accept="application/json,.json"><input id="bkOk" placeholder="RESTAURER" autocomplete="off"><div class="msg" id="bkmsg"></div>
+<div class="actions"><button class="btn" id="bkImp">Restaurer depuis le fichier</button></div></div>
+
 <div class="actions"><button class="btn main" data-close>Fermer</button></div></div></div>
 
 <script>
@@ -116,6 +145,12 @@ async function refresh(){
     if(!d.expiring.length)ex.appendChild(el('div','sub','Aucun forfait n\'expire dans les 3 jours.'));
     d.expiring.forEach(e=>{const r=el('div','row');const l=el('div');l.appendChild(el('b','',ago(e.expiresAt)));l.appendChild(el('small','',e.id+(e.devices>1?' · '+e.devices+' appareils':'')));r.appendChild(l);
       const b=el('button','lnk','Créditer');b.onclick=()=>{$('cid').value=e.id;open('shCred')};r.appendChild(b);ex.appendChild(r)});
+    const vp=$('vps');vp.textContent='';
+    if(!d.system)vp.appendChild(el('div','sub','Aucune mesure reçue (mise à jour du script de collecte requise).'));
+    else{const y=d.system;const meter=(label,used,total,txt)=>{const pc=total?Math.min(100,Math.round(used/total*100)):0;const w=el('div');w.style.margin='8px 0';const r=el('div','row');r.style.border='0';r.style.padding='0';r.appendChild(el('span','',label));r.appendChild(el('b','',txt+' · '+pc+' %'));w.appendChild(r);const m=el('div','meter');const i=el('i',pc>=90?'max':pc>=75?'hi':'');i.style.width=pc+'%';m.appendChild(i);w.appendChild(m);vp.appendChild(w)};
+      meter('Processeur (charge)',y.load1,y.cpus,nf.format(Math.round(y.load1*100)/100)+' / '+y.cpus+' cœur(s)');meter('Mémoire',y.memUsed,y.memTotal,bytes(y.memUsed)+' / '+bytes(y.memTotal));
+      if(y.swapTotal)meter('Swap',y.swapUsed,y.swapTotal,bytes(y.swapUsed)+' / '+bytes(y.swapTotal));meter('Disque',y.diskUsed,y.diskTotal,bytes(y.diskUsed)+' / '+bytes(y.diskTotal));
+      const d2=Math.floor(y.uptime/86400),h2=Math.floor(y.uptime%86400/3600);vp.appendChild(el('div','sub','En marche depuis '+(d2?d2+' j ':'')+h2+' h · mesure il y a '+y.ageSeconds+' s'))}
     const s=$('syn');s.textContent=d.sync.ageSeconds===null?'Collecte : jamais reçue':d.sync.healthy?('Collecte active · il y a '+d.sync.ageSeconds+' s'):('Collecte en panne · '+Math.round(d.sync.ageSeconds/60)+' min');s.className='chip'+(d.sync.healthy?'':' err');
     const sv=$('srv');sv.textContent='';
     if(!d.servers.length)sv.appendChild(el('div','sub','Aucun serveur déclaré.'));
@@ -134,7 +169,7 @@ $('rf').onclick=refresh;
 function open(id){$(id).classList.add('on');if(id==='shCred')loadPlans()}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.sheet').classList.remove('on'));
 document.querySelectorAll('.sheet').forEach(s=>s.onclick=e=>{if(e.target===s)s.classList.remove('on')});
-$('bTok').onclick=()=>open('shTok');$('bCred').onclick=()=>open('shCred');$('bMore').onclick=()=>open('shMore');
+$('bTok').onclick=()=>open('shTok');$('bCred').onclick=()=>open('shCred');
 
 $('mint').onclick=async()=>{const m=$('tmsg');m.className='msg';m.textContent='';
   try{const r=await api('tokens',{method:'POST',body:JSON.stringify({count:+$('n').value,gb:+$('gb').value,days:+$('days').value,devices:+$('dev').value,note:$('note').value})});
@@ -142,15 +177,72 @@ $('mint').onclick=async()=>{const m=$('tmsg');m.className='msg';m.textContent=''
   catch(e){m.className='msg err';m.textContent=e.message}};
 $('cpCodes').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($('codes').textContent);$('tmsg').className='msg ok';$('tmsg').textContent='Copié'};
 
-async function loadPlans(){if(plansLoaded)return;try{const r=await api('plans');const s=$('cplan');s.textContent='';r.plans.forEach(p=>{const o=el('option','',p.name+' · '+bytes(p.bytes)+' · '+p.days+' j · '+money(p.price));o.value=p.id;s.appendChild(o)});plansLoaded=true}catch(e){}}
+async function loadPlans(){if(plansLoaded)return;try{const r=await api('plans');const s=$('cplan');s.textContent='';r.plans.filter(p=>p.active!==0).forEach(p=>{const o=el('option','',p.name+' · '+bytes(p.bytes)+' · '+p.days+' j · '+money(p.price));o.value=p.id;s.appendChild(o)});plansLoaded=true}catch(e){}}
+function reloadPlans(){plansLoaded=false;loadPlans()}
 $('credit').onclick=async()=>{const m=$('cmsg');m.className='msg';m.textContent='';
   try{await api('devices/credit',{method:'POST',body:JSON.stringify({id:$('cid').value.trim(),planId:$('cplan').value})});m.className='msg ok';m.textContent='Appareil crédité';$('cid').value='';refresh()}
   catch(e){m.className='msg err';m.textContent=e.message}};
 
-document.querySelectorAll('[data-list]').forEach(b=>b.onclick=async()=>{const p=b.dataset.list;try{$('list').textContent=JSON.stringify(await api(p),null,2)}catch(e){$('list').textContent=e.message}});
 async function act(p,body,okMsg){const m=$('rmsg');m.className='msg';try{await api(p,{method:'POST',body:JSON.stringify(body)});m.className='msg ok';m.textContent=okMsg;refresh()}catch(e){m.className='msg err';m.textContent=e.message}}
 $('rvTok').onclick=()=>act('tokens/revoke',{code:$('rv').value.trim()},'Jeton révoqué');
-$('blk').onclick=()=>act('devices/block',{id:$('rv').value.trim(),blocked:true},'Appareil bloqué');
-$('unb').onclick=()=>act('devices/block',{id:$('rv').value.trim(),blocked:false},'Appareil débloqué');
+
+/* --- onglets --- */
+const loaders={devices:loadDevices,plans:loadPlansTab,resellers:loadResellers,audit:loadAudit,data:function(){}};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function showTab(t){document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  ['devices','plans','resellers','audit','data'].forEach(x=>$('tab-'+x).hidden=x!==t);loaders[t]()}
+$('bMore').onclick=()=>{open('shMore');showTab('devices')};
+function flash(id,ok,t){const m=$(id);m.className='msg '+(ok?'ok':'err');m.textContent=t}
+const when=iso=>iso?new Date(iso).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
+
+/* appareils */
+const ST={online:'en ligne',active:'actif',expired:'expiré',exhausted:'épuisé',blocked:'bloqué',trial:'essai',none:'aucun forfait'};
+const FILTERS=['all','online','active','expired','exhausted','blocked','trial','none'];let dfilter='all',dtimer=null;
+$('dq').oninput=()=>{clearTimeout(dtimer);dtimer=setTimeout(loadDevices,300)};
+async function loadDevices(){
+  try{const r=await api('devices?filter='+dfilter+'&q='+encodeURIComponent($('dq').value.trim())+'&limit=100');
+    const fl=$('dfl');fl.textContent='';FILTERS.forEach(f=>{const b=el('button',f===dfilter?'on':'',(f==='all'?'Tous':ST[f])+' '+(r.counts[f]||0));b.onclick=()=>{dfilter=f;loadDevices()};fl.appendChild(b)});
+    const L=$('dlist');L.textContent='';if(!r.devices.length)L.appendChild(el('div','sub','Aucun appareil.'));
+    r.devices.forEach(d=>{const w=el('div','dev');const top=el('div','row');top.style.border='0';top.style.padding='0';
+      const l=el('div');l.appendChild(el('b','',d.id));l.appendChild(el('small','',(d.member?'rattaché à '+d.owner_id+' · ':'')+'expire '+when(d.expires_at)+(d.max_devices>1?' · '+d.max_devices+' appareils max':'')));top.appendChild(l);
+      top.appendChild(el('span','chip'+(d.status==='blocked'||d.status==='expired'||d.status==='exhausted'?' err':d.status==='none'||d.status==='trial'?' warn':''),ST[d.status]));w.appendChild(top);
+      if(d.total_bytes){const pc=Math.min(100,Math.round(d.used_bytes/d.total_bytes*100));const m=el('div','meter');const i=el('i',pc>=100?'max':pc>=80?'hi':'');i.style.width=pc+'%';m.appendChild(i);w.appendChild(m);w.appendChild(el('small','',bytes(d.used_bytes)+' / '+bytes(d.total_bytes)+' · ↑ '+bytes(d.up_bytes)+' ↓ '+bytes(d.down_bytes)+(d.last_seen?' · vu '+when(d.last_seen):'')))}
+      const a=el('div','acts');
+      [['+7 j',()=>dact('devices/extend',{id:d.id,days:7},'Prolongé de 7 jours')],['+30 j',()=>dact('devices/extend',{id:d.id,days:30},'Prolongé de 30 jours')],
+       ['Quota à 0',()=>confirm('Remettre la consommation à zéro ?')&&dact('devices/reset-quota',{id:d.id},'Consommation remise à zéro')],
+       ['Créditer',()=>{$('cid').value=d.id;open('shCred')}],
+       [d.status==='blocked'?'Débloquer':'Bloquer',()=>dact('devices/block',{id:d.id,blocked:d.status!=='blocked'},d.status==='blocked'?'Débloqué':'Bloqué'),d.status!=='blocked']
+      ].forEach(x=>{const b=el('button','mini'+(x[2]?' err':''),x[0]);b.onclick=x[1];a.appendChild(b)});
+      w.appendChild(a);L.appendChild(w)});
+  }catch(e){flash('dmsg',false,e.message)}}
+async function dact(p,body,ok){try{await api(p,{method:'POST',body:JSON.stringify(body)});flash('dmsg',true,ok);loadDevices();refresh()}catch(e){flash('dmsg',false,e.message)}}
+
+/* forfaits */
+async function loadPlansTab(){
+  try{const r=await api('plans');const L=$('plist');L.textContent='';
+    r.plans.forEach(p=>{const row=el('div','row');const l=el('div');l.appendChild(el('b','',p.name));l.appendChild(el('small','',p.id+' · '+bytes(p.bytes)+' · '+p.days+' j · '+money(p.price)+' · '+p.max_devices+' appareil(s)'));row.appendChild(l);
+      row.appendChild(el('span','chip'+(p.active?'':' warn'),p.active?'en vente':'masqué'));
+      const b=el('button','mini','Modifier');b.onclick=()=>{$('pid').value=p.id;$('pname').value=p.name;$('pgb').value=Math.round(p.bytes/1073741824*100)/100;$('pdays').value=p.days;$('pprice').value=p.price;$('pdev').value=p.max_devices;$('pact').checked=!!p.active};row.appendChild(b);L.appendChild(row)});
+    if(!r.plans.length)L.appendChild(el('div','sub','Aucun forfait.'))}catch(e){flash('pmsg',false,e.message)}}
+$('psave').onclick=async()=>{try{await api('plans',{method:'POST',body:JSON.stringify({id:$('pid').value.trim(),name:$('pname').value.trim(),gb:+$('pgb').value,days:+$('pdays').value,price:+$('pprice').value,devices:+$('pdev').value,active:$('pact').checked})});flash('pmsg',true,'Forfait enregistré');loadPlansTab();reloadPlans()}catch(e){flash('pmsg',false,e.message)}};
+
+/* revendeurs */
+async function loadResellers(){
+  try{const r=await api('resellers');const L=$('rlist');L.textContent='';
+    r.resellers.forEach(x=>{const row=el('div','row');const l=el('div');l.appendChild(el('b','',x.name));l.appendChild(el('small','',x.minted+' jeton(s) émis · '+x.redeemed+' utilisé(s)'));row.appendChild(l);
+      const b=el('button','mini'+(x.active?' err':''),x.active?'Désactiver':'Réactiver');b.onclick=async()=>{try{await api('resellers/active',{method:'POST',body:JSON.stringify({id:x.id,active:!x.active})});loadResellers()}catch(e){flash('rsmsg',false,e.message)}};row.appendChild(b);L.appendChild(row)});
+    if(!r.resellers.length)L.appendChild(el('div','sub','Aucun revendeur.'))}catch(e){flash('rsmsg',false,e.message)}}
+$('rcreate').onclick=async()=>{try{const r=await api('resellers',{method:'POST',body:JSON.stringify({name:$('rname').value.trim()})});$('rname').value='';$('rkey').hidden=false;$('rkey').textContent='Clé API (affichée une seule fois) :\n'+r.apiKey;flash('rsmsg',true,'Revendeur créé');loadResellers()}catch(e){flash('rsmsg',false,e.message)}};
+
+/* journal */
+async function loadAudit(){
+  try{const r=await api('audit?limit=100');const L=$('alist');L.textContent='';
+    r.entries.forEach(e=>{const w=el('div','ent');w.appendChild(el('b','',e.action+(e.target?' · '+e.target:'')));w.appendChild(el('small','',new Date(e.at).toLocaleString('fr-FR')+' · '+e.actor+(e.detail?' · '+e.detail:'')));L.appendChild(w)});
+    if(!r.entries.length)L.appendChild(el('div','sub','Journal vide.'))}catch(e){$('alist').textContent=e.message}}
+
+/* sauvegarde */
+$('bkExp').onclick=async()=>{try{const r=await fetch('/admin/backup',{headers:{authorization:'Bearer '+KEY}});if(!r.ok)throw new Error('Erreur '+r.status);const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='krypton-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);flash('bkmsg',true,'Sauvegarde téléchargée')}catch(e){flash('bkmsg',false,e.message)}};
+$('bkImp').onclick=async()=>{const f=$('bkFile').files[0];if(!f)return flash('bkmsg',false,'Choisissez un fichier');if($('bkOk').value.trim()!=='RESTAURER')return flash('bkmsg',false,'Tapez RESTAURER pour confirmer');
+  try{const data=JSON.parse(await f.text());const r=await api('restore',{method:'POST',body:JSON.stringify({confirm:'RESTAURER',data:data})});flash('bkmsg',true,'Restauré : '+Object.keys(r.counts).map(k=>k+' '+r.counts[k]).join(', '));$('bkOk').value='';refresh()}catch(e){flash('bkmsg',false,e.message)}};
 if(KEY){api('stats').then(start).catch(()=>logout(''))}
 </script></html>`;
