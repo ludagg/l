@@ -17,7 +17,7 @@ import android.net.VpnService
  *  4. Kill switch : le champ strict_route de la config TUN + Builder.setBlocking ; reconnexion gérée côté JS.
  *  5. ACTION_STOP : fermer libbox et dnstt, stopForeground, stopSelf.
  */
-class AuroraVpnService : VpnService() {
+class KryptonVpnService : VpnService() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_START -> {
@@ -35,7 +35,7 @@ class AuroraVpnService : VpnService() {
   private fun notification(): Notification {
     val nm = getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel(CHANNEL, "VPN", NotificationManager.IMPORTANCE_LOW))
-    return Notification.Builder(this, CHANNEL).setContentTitle("VPN actif").setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
+    return Notification.Builder(this, CHANNEL).setContentTitle("Krypton est actif").setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
   }
 
   companion object {

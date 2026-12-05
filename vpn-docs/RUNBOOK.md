@@ -1,4 +1,4 @@
-# Exploitation
+# Exploitation de Krypton VPN
 
 - **Sauvegarde** : copier `vpn-server/data/api/vpn.db` (SQLite en mode WAL : utiliser `sqlite3 vpn.db ".backup 'copie.db'"`) chaque nuit, hors du VPS, chiffrée.
 - **Rotation des secrets** : `ADMIN_KEY`, `INTERNAL_KEY` (à répercuter dans `vpn-server/.env`).

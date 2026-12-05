@@ -1,4 +1,4 @@
-# vpn-server : infrastructure du VPN (VPS)
+# vpn-server : infrastructure de Krypton VPN (VPS)
 
 > **Non testé de bout en bout** : ces scripts ont été écrits sans accès à un VPS. Lisez-les avant de les lancer en root,
 > et validez chaque étape sur un VPS jetable. Les points à vérifier sont marqués « VÉRIFIER ».

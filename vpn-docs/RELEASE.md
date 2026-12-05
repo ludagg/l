@@ -1,4 +1,4 @@
-# Publication
+# Publication de Krypton VPN
 
 ## Build
 1. `cd vpn-app && npm i -g eas-cli && eas login` ; renseigner `EXPO_PUBLIC_API_URL` dans `eas.json`.

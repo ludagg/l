@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "Nuru",
-    "slug": "vpn-app",
-    "scheme": "nuru",
+    "name": "Krypton VPN",
+    "slug": "krypton",
+    "scheme": "krypton",
     "version": "0.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "android": {
-      "package": "com.example.nuru",
+      "package": "com.krypton.vpn",
       "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

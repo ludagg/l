@@ -130,7 +130,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(id);
   }, [status, api, engine, guard, log]);
 
-  // ----- liens profonds : nuru://activate?token=XXXX-XXXX-XXXX -----
+  // ----- liens profonds : krypton://activate?token=XXXX-XXXX-XXXX -----
   useEffect(() => {
     const handle = (url: string | null) => {
       if (!url) return;

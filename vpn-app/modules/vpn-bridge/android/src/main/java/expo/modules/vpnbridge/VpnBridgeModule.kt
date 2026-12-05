@@ -19,8 +19,8 @@ class VpnBridgeModule : Module() {
     Name("VpnBridge")
     Events("onStatus", "onStats")
 
-    // Passer à true une fois libbox (et dnstt) branchés dans AuroraVpnService.
-    Function("isReady") { AuroraVpnService.ENGINE_AVAILABLE }
+    // Passer à true une fois libbox (et dnstt) branchés dans KryptonVpnService.
+    Function("isReady") { KryptonVpnService.ENGINE_AVAILABLE }
 
     // Demande l'autorisation système VPN (boîte de dialogue Android).
     AsyncFunction("prepare") { promise: Promise ->
@@ -41,15 +41,15 @@ class VpnBridgeModule : Module() {
     // configJson : configuration sing-box (voir src/core/singboxConfig.ts) ; dnsttJson : null en mode Rapide.
     AsyncFunction("start") { configJson: String, dnsttJson: String? ->
       val ctx = appContext.reactContext ?: throw CodedException("NO_CONTEXT", "Pas de contexte", null)
-      AuroraVpnService.listener = { status, up, down -> sendEvent(if (status != null) "onStatus" else "onStats",
+      KryptonVpnService.listener = { status, up, down -> sendEvent(if (status != null) "onStatus" else "onStats",
         if (status != null) mapOf("status" to status) else mapOf("up" to up, "down" to down)) }
-      ctx.startForegroundService(Intent(ctx, AuroraVpnService::class.java)
-        .setAction(AuroraVpnService.ACTION_START).putExtra("config", configJson).putExtra("dnstt", dnsttJson))
+      ctx.startForegroundService(Intent(ctx, KryptonVpnService::class.java)
+        .setAction(KryptonVpnService.ACTION_START).putExtra("config", configJson).putExtra("dnstt", dnsttJson))
     }
 
     AsyncFunction("stop") {
       val ctx = appContext.reactContext ?: return@AsyncFunction
-      ctx.startService(Intent(ctx, AuroraVpnService::class.java).setAction(AuroraVpnService.ACTION_STOP))
+      ctx.startService(Intent(ctx, KryptonVpnService::class.java).setAction(KryptonVpnService.ACTION_STOP))
     }
   }
 

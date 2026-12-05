@@ -1,4 +1,4 @@
-# vpn-backend
+# vpn-backend : API de Krypton VPN
 
 API des forfaits et des jetons (Fastify + SQLite natif de Node 22, aucune dépendance native).
 

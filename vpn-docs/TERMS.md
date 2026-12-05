@@ -1,4 +1,4 @@
-# Conditions d'utilisation (BROUILLON, à faire valider par un juriste)
+# Conditions d'utilisation de Krypton VPN (BROUILLON, à faire valider par un juriste)
 
 1. Le service fournit une connexion chiffrée ; il est interdit de l'utiliser pour des activités illégales, du spam, des attaques ou le contournement de paiements d'autrui.
 2. Les forfaits sont personnels, non remboursables une fois activés, et expirent à la date indiquée.

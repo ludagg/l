@@ -1,12 +1,12 @@
 /** Console d'administration minimale (page statique ; la clé reste dans la mémoire de l'onglet). */
 export const ADMIN_HTML = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Admin VPN</title>
+<title>Krypton · Administration</title>
 <style>body{font:14px system-ui;margin:0;background:#0b0a1f;color:#f1f0ff}main{max-width:900px;margin:auto;padding:20px}
 input,select,button,textarea{font:inherit;padding:8px;border-radius:8px;border:1px solid #3a376b;background:#151433;color:inherit}
 button{background:#6d4aff;border:0;cursor:pointer}section{background:#151433;border:1px solid #2a2750;border-radius:14px;padding:16px;margin:14px 0}
 pre{white-space:pre-wrap;word-break:break-all;background:#0b0a1f;padding:10px;border-radius:8px;max-height:260px;overflow:auto}h2{margin:0 0 10px;font-size:16px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}</style>
-<main><h1>Administration</h1>
+<main><h1>Krypton · Administration</h1>
 <section><h2>Clé admin</h2><div class="row"><input id="key" type="password" placeholder="ADMIN_KEY" size="40"><button onclick="stats()">Connexion</button></div></section>
 <section><h2>Statistiques</h2><pre id="stats">—</pre></section>
 <section><h2>Créer des jetons</h2><div class="row"><input id="n" type="number" value="10" min="1" max="500" style="width:80px"><input id="gb" type="number" value="50" style="width:80px"> Go

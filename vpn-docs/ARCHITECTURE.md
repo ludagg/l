@@ -1,8 +1,8 @@
-# Architecture
+# Architecture : Krypton VPN
 
 ```
 vpn-app (Expo / React Native, Android)      vpn-backend (Fastify + SQLite)         vpn-server (VPS)
- ├─ UI Aurore (4 écrans + onboarding)        ├─ appareils, secrets HMAC             ├─ sing-box : VLESS Reality :443
+ ├─ UI Krypton (4 écrans + onboarding)        ├─ appareils, secrets HMAC             ├─ sing-box : VLESS Reality :443
  ├─ Api signée HMAC ───────────────────────► ├─ jetons, forfaits, essai             ├─ dnstt-server :53 → SOCKS 127.0.0.1:1080
  ├─ VpnEngine (interface)                    ├─ serveurs + identifiants de tunnel   ├─ sync_users.py  (API → config sing-box)
  │   ├─ MockEngine (web / dev)               ├─ ventes manuelles, revendeurs        └─ collect_usage.py (stats → API)
