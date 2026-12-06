@@ -21,7 +21,12 @@ android {
   lintOptions { abortOnError false }
 }
 
+// libbox.aar : un « files(...) » direct est refusé par AGP quand on construit un module en AAR (build release).
+// On le déclare donc comme dépendance d'un dépôt flatDir, ajouté à tous les projets pour que l'application le retrouve.
+def libsDir = file('libs')
+rootProject.allprojects { repositories { flatDir { dirs libsDir } } }
+
 dependencies {
   // sing-box (libbox) + client dnstt compilés pour Android : ../scripts/build-libbox.sh (libs/libbox.aar, non versionné).
-  implementation files('libs/libbox.aar')
+  implementation(name: 'libbox', ext: 'aar')
 }
