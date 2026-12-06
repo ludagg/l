@@ -80,7 +80,10 @@ La collecte (`vpn-server/scripts/collect_usage.py`) envoie le détail envoi/réc
 
 ### Réseau (onglet « Réseau »)
 - **Serveur Discret** : adresse de la distribution CloudFront, domaine d'origine (en-tête Host WebSocket), SNI par défaut, chemin WebSocket. `GET/POST /admin/network` (le serveur `vless-ws` est créé ou mis à jour, jamais dupliqué).
-- **Profils par opérateur** (10 max) : un nom et un domaine de camouflage (SNI) par opérateur. Envoyés aux apps avec `GET /mobile/servers` (champ `network`). L'utilisateur choisit son opérateur dans Réglages (« Auto » = SNI par défaut) ; le profil ne remplace que le SNI du mode Discret.
+- **Bug hosts (0 Mo)** : un nom et un bug host par opérateur (10 max), plus la **distribution CloudFront** (champ `frontHost`). Envoyés aux apps avec `GET /mobile/servers` (champ `network`). L'utilisateur choisit son opérateur dans Réglages (« Auto » = pas de bug host) ; seul le mode Discret est concerné.
+  - Avec une distribution : l'app se connecte **au bug host** (port 443, SNI = bug host, certificat valide), en-tête Host = la distribution. Fonctionne quand le bug host est lui-même sur CloudFront (ex. `m.batch.com`, adresses AWS) : l'opérateur ne facture pas, CloudFront route d'après le Host vers notre distribution, dont l'origine est le domaine Discret (`cdn.ourtalents.app`, port 8443, chemin `/ws`).
+  - Sans distribution : notre domaine avec le SNI du bug host (vérification du certificat désactivée). Cloudflare refuse en général un SNI qui n'est pas à lui : solution de dépannage seulement.
+  - Avec un opérateur choisi, l'app se connecte avec les identifiants déjà reçus, sans attendre l'API (facturée, donc injoignable à 0 Mo).
 - **Discret en premier** : liste des serveurs et ordre de repli réordonnés pour tous les appareils.
 - Tout est appliqué à la synchronisation suivante, sans nouvelle version de l'app, et inclus dans la sauvegarde JSON.
 - Les domaines de camouflage dépendent de la gratuité accordée par l'opérateur : à tester sur place (carte SIM, solde à 0) et à ajuster ici quand ils cessent de passer.

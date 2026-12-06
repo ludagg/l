@@ -61,7 +61,10 @@ test('profil opérateur : remplace le SNI du mode Discret seulement', () => {
   const o = applyOperator(ws, net, 'mtn');
   assert.equal(o.params.sni, 'mtnplay.com'); assert.equal(o.params.insecure, '1'); assert.equal(o.params.ws_host, 'o.example.com'); assert.equal(o.host, 'd.cloudfront.net');
   assert.equal(ws.params.sni, 'd.cloudfront.net');                       // l'original n'est pas modifié
-  assert.equal(applyOperator(rl, net, 'mtn'), rl);                        // Rapide : inchangé
+  assert.equal(applyOperator(rl, net, 'mtn'), rl);
+  const f = applyOperator(ws, { ...net, frontHost: 'd1abc.cloudfront.net' }, 'mtn');   // via CloudFront : on vise le bug host
+  assert.equal(f.host, 'mtnplay.com'); assert.equal(f.port, 443); assert.equal(f.params.sni, 'mtnplay.com');
+  assert.equal(f.params.ws_host, 'd1abc.cloudfront.net'); assert.equal(f.params.insecure, undefined);                        // Rapide : inchangé
   assert.equal(applyOperator(ws, net, ''), ws); assert.equal(applyOperator(ws, net, 'inconnu'), ws);
 });
 

@@ -416,12 +416,17 @@ export class Service {
   }
 
   // ---------- réseau : profils par opérateur, ordre de repli ----------
-  getNetwork(): { cdnFirst: boolean; operators: { id: string; name: string; sni: string }[] } {
+  /**
+   * frontHost : distribution CloudFront (ex. d1x68zdhn1vim1.cloudfront.net) mise dans l'en-tête Host quand l'app passe par le
+   * bug host d'un opérateur. Le bug host (ex. m.batch.com) est lui-même sur CloudFront : l'app s'y connecte avec ce SNI, l'opérateur
+   * ne facture pas, et CloudFront route d'après le Host vers notre distribution (puis vers le serveur).
+   */
+  getNetwork(): { cdnFirst: boolean; frontHost: string; operators: { id: string; name: string; sni: string }[] } {
     const raw = (this.db.prepare("SELECT v FROM meta WHERE k='network'").get() as { v: string } | undefined)?.v;
     const n = raw ? JSON.parse(raw) : {};
-    return { cdnFirst: !!n.cdnFirst, operators: Array.isArray(n.operators) ? n.operators : [] };
+    return { cdnFirst: !!n.cdnFirst, frontHost: typeof n.frontHost === 'string' ? n.frontHost : '', operators: Array.isArray(n.operators) ? n.operators : [] };
   }
-  setNetwork(n: { cdnFirst?: unknown; operators?: unknown }) {
+  setNetwork(n: { cdnFirst?: unknown; frontHost?: unknown; operators?: unknown }) {
     const host = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
     const ops = Array.isArray(n.operators) ? n.operators : [];
     if (ops.length > 10) throw new HttpError(400, '10 opérateurs au maximum');
@@ -435,7 +440,9 @@ export class Service {
       seen.add(id);
       return { id, name, sni };
     });
-    const clean = { cdnFirst: n.cdnFirst === true, operators };
+    const frontHost = typeof n.frontHost === 'string' ? n.frontHost.trim().toLowerCase() : '';
+    if (frontHost && !host.test(frontHost)) throw new HttpError(400, 'distribution CDN invalide (ex. d123abc.cloudfront.net)');
+    const clean = { cdnFirst: n.cdnFirst === true, frontHost, operators };
     this.db.prepare("INSERT INTO meta (k,v) VALUES ('network',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify(clean));
     return clean;
   }

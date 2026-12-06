@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createEngine, engineMessages, takeCrashReport } from './engine';
+import { createEngine, engineLogs, engineMessages, takeCrashReport } from './engine';
 import { Api, ApiError, Identity } from './api';
 import { API_URL, APP_VERSION } from './config';
 import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from './device';
@@ -101,9 +101,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const b = engine.onStats((st) => { setStats(st); setDownHistory((h) => [...h.slice(-29), st.downBps]); });
     const m = engineMessages.on((msg) => { log('error', `moteur : ${msg}`); notify(msg.slice(0, 140), 'error'); });
+    const g = engineLogs.on((msg) => log('warn', `moteur : ${msg}`));
     const crash = takeCrashReport();
     if (crash) { log('error', `plantage précédent du moteur :\n${crash}`); notify('Le moteur avait planté : détails dans Réglages > Avancé (journal)', 'error'); }
-    return () => { a(); b(); m(); };
+    return () => { a(); b(); m(); g(); };
   }, [engine, log, notify]);
 
   // ----- réseau -----
@@ -130,6 +131,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refreshAll(); });
     return () => sub.remove();
   }, [refreshAll]);
+
+  // Test réel après connexion : « connecté » ne dit que le moteur a démarré. On vérifie qu'une requête passe dans le tunnel.
+  useEffect(() => {
+    if (status !== 'connected') return;
+    let stop = false;
+    const id = setTimeout(async () => {
+      const t0 = Date.now();
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 10_000);
+      try {
+        const r = await fetch('https://www.gstatic.com/generate_204', { signal: ctl.signal, cache: 'no-store' });
+        if (!stop) log('info', `test du tunnel : OK (${r.status}, ${Date.now() - t0} ms)`);
+      } catch (e) {
+        if (stop) return;
+        log('error', `test du tunnel : aucun trafic ne passe (${(e as Error)?.name}: ${(e as Error)?.message})`);
+        notify(t('err.tunnelNoTraffic'), 'error');
+      } finally { clearTimeout(tm); }
+    }, 3000);
+    return () => { stop = true; clearTimeout(id); };
+  }, [status, log, notify]);
 
   // Forfait vérifié toutes les 5 min en connexion ; coupure si épuisé ou expiré.
   useEffect(() => {
@@ -158,6 +178,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ----- connexion -----
   const connectOnce = useCallback(async (target: Server): Promise<void> => {
     let cfg: ConnectConfig;
+    // Opérateur choisi (bug host, souvent 0 Mo) : l'API est facturée, donc injoignable. On part tout de suite des identifiants
+    // en cache (sinon 12 s d'attente par tentative) ; l'API est appelée en arrière-plan pour les rafraîchir si elle répond.
+    const cached = settings.operator && modeOf(target) === 'cdn' ? await secureGetJson<ConnectConfig['credentials']>('creds') : null;
+    if (cached) {
+      log('info', 'opérateur choisi : identifiants en cache, sans attendre l\'API');
+      api!.connect(target.id).then((c) => secureSetJson('creds', c.credentials)).catch(() => {});
+      await engine.connect({ server: applyOperator(target, network, settings.operator), credentials: cached }, settings);
+      return;
+    }
     try {
       cfg = await guard(() => api!.connect(target.id));
       secureSetJson('creds', cfg.credentials).catch(() => {});

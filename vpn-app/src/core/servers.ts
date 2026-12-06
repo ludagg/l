@@ -32,5 +32,10 @@ export const orderServers = (all: Server[], cdnFirst: boolean): Server[] => {
 /** Profil d'opérateur choisi : remplace le SNI (hôte de camouflage) du mode Discret. Les autres modes ne changent pas. */
 export function applyOperator(server: Server, network: Network, operatorId: string): Server {
   const op = operatorId ? network.operators.find((o) => o.id === operatorId) : undefined;
-  return op && modeOf(server) === 'cdn' ? { ...server, params: { ...server.params, sni: op.sni, insecure: '1' } } : server;
+  if (!op || modeOf(server) !== 'cdn') return server;
+  // Avec une distribution CloudFront : connexion AU bug host (lui-même sur CloudFront, non facturé), SNI = bug host (certificat
+  // valide), Host = notre distribution, qui route vers le serveur.
+  if (network.frontHost) return { ...server, host: op.sni, port: 443, params: { ...server.params, sni: op.sni, ws_host: network.frontHost } };
+  // Sans distribution : notre domaine avec le SNI de l'opérateur (le certificat ne peut pas correspondre).
+  return { ...server, params: { ...server.params, sni: op.sni, insecure: '1' } };
 }

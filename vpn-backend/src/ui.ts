@@ -108,7 +108,10 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 <label>Domaine d'origine (en-tête Host WebSocket)<input id="nws" placeholder="origine.exemple.com" autocapitalize="none"></label>
 <label>Port<input id="nport" type="number" min="1" max="65535" placeholder="443"></label>
 <div class="grid2"><label>SNI par défaut<input id="nsni" placeholder="(= distribution)" autocapitalize="none"></label><label>Chemin WebSocket<input id="npath" placeholder="/ws" autocapitalize="none"></label></div>
-<h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Hôte de camouflage par opérateur</h3><div id="nops"></div>
+<h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Bug hosts (0 Mo)</h3>
+<label>Distribution CloudFront (Host WS)</label><input id="nfront" placeholder="d1x68zdhn1vim1.cloudfront.net">
+<div class="sub">L'app se connecte au bug host de l'opérateur (non facturé) et met cette distribution dans l'en-tête Host. Vide : passage par le domaine Discret.</div>
+<div id="nops"></div>
 <div class="actions"><button class="btn" id="nadd">+ Ajouter un opérateur</button></div>
 <label style="display:flex;gap:8px;align-items:center"><input id="nfirst" type="checkbox" style="width:auto;min-height:0">Discret en premier (choix par défaut et ordre de repli)</label>
 <div class="msg" id="nmsg"></div><div class="actions"><button class="btn main" id="nsave">Enregistrer la configuration</button></div></div>
@@ -241,13 +244,13 @@ let nops=[];
 function drawOps(){const L=$('nops');L.textContent='';
   if(!nops.length)L.appendChild(el('div','sub','Aucun profil : tous les opérateurs utilisent le SNI par défaut.'));
   nops.forEach((o,i)=>{const r=el('div','grid2');const a=el('input');a.placeholder='Orange CM';a.value=o.name;a.oninput=()=>{o.name=a.value};
-    const b=el('input');b.placeholder='m.exemple.com';b.value=o.sni;b.autocapitalize='none';b.oninput=()=>{o.sni=b.value};
+    const b=el('input');b.placeholder='bug host (ex. m.batch.com)';b.value=o.sni;b.autocapitalize='none';b.oninput=()=>{o.sni=b.value};
     const w=el('div');w.style.display='flex';w.style.gap='6px';w.style.alignItems='center';b.style.flex='1';w.appendChild(b);const x=el('button','mini err','×');x.onclick=()=>{nops.splice(i,1);drawOps()};w.appendChild(x);r.appendChild(a);r.appendChild(w);L.appendChild(r)})}
 async function loadNetwork(){
-  try{const r=await api('network');nops=r.operators.map(o=>({name:o.name,sni:o.sni}));$('nfirst').checked=!!r.cdnFirst;
+  try{const r=await api('network');nops=r.operators.map(o=>({name:o.name,sni:o.sni}));$('nfront').value=r.frontHost||'';$('nfirst').checked=!!r.cdnFirst;
     const d=r.discret||{params:{}};$('nhost').value=d.host||'';$('nport').value=d.port||'';$('nws').value=d.params.ws_host||'';$('nsni').value=d.params.sni||'';$('npath').value=d.params.path||'/ws';drawOps()}catch(e){flash('nmsg',false,e.message)}}
 $('nadd').onclick=()=>{nops.push({name:'',sni:''});drawOps()};
-$('nsave').onclick=async()=>{try{const body={cdnFirst:$('nfirst').checked,operators:nops};
+$('nsave').onclick=async()=>{try{const body={cdnFirst:$('nfirst').checked,frontHost:$('nfront').value.trim(),operators:nops};
     if($('nhost').value.trim())body.discret={host:$('nhost').value,port:$('nport').value,ws_host:$('nws').value,sni:$('nsni').value,path:$('npath').value};
     await api('network',{method:'POST',body:JSON.stringify(body)});flash('nmsg',true,'Configuration enregistrée');loadNetwork()}catch(e){flash('nmsg',false,e.message)}};
 

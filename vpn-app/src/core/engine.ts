@@ -24,6 +24,8 @@ class Emitter<T> {
 
 /** Messages d'erreur du moteur natif (libbox, VPN refusé…) : affichés dans le journal de l'app. */
 export const engineMessages = new Emitter<string>();
+/** Journal du moteur natif (avertissements/erreurs sing-box) : affiché dans le journal, sans alerte. */
+export const engineLogs = new Emitter<string>();
 
 /** Moteur de simulation : permet de développer l'UI sans module natif. */
 export class MockEngine implements VpnEngine {
@@ -63,6 +65,7 @@ export class NativeEngine implements VpnEngine {
       if (e.status === 'error' && e.message) engineMessages.emit(e.message);
       this.status.emit(e.status);
     });
+    vpnBridgeEvents?.addListener('onLog', (e: { message: string }) => { if (e?.message) engineLogs.emit(e.message); });
     vpnBridgeEvents?.addListener('onStats', (e: { up: number; down: number }) => {
       this.up += e.up; this.down += e.down;
       this.stats.emit({ upBps: e.up, downBps: e.down, upBytes: this.up, downBytes: this.down });
