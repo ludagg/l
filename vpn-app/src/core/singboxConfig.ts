@@ -34,7 +34,7 @@ export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Se
     // « bootstrap » (sans détour) résout le domaine du serveur VPN lui-même : sans lui, le serveur ne se joint qu'à travers lui-même
     // (impasse). « remote » sert au trafic de l'utilisateur, via le tunnel.
     dns: { servers: [{ type: 'udp', tag: 'bootstrap', server: bootstrapDns }, { type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' }], final: 'remote' },
-    inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'], auto_route: true, strict_route: s.killSwitch, stack: 'system' }],
+    inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'], auto_route: true, strict_route: s.killSwitch, stack: 'mixed' }],
     outbounds: [outbound, { type: 'direct', tag: 'direct' }],
     route: { rules, final: 'proxy', auto_detect_interface: true, default_domain_resolver: 'bootstrap' },
   };
