@@ -26,8 +26,10 @@ test('options : kill switch et blocage QUIC', () => {
 });
 test('format DNS sing-box ≥ 1.14 (anciennes formes supprimées)', () => {
   const c = buildSingboxConfig(fast, S) as any;
-  assert.equal(c.dns.servers[0].type, 'https'); assert.equal(c.dns.servers[0].server, '1.1.1.1'); assert.equal(c.dns.servers[0].address, undefined);
-  assert.equal(c.route.default_domain_resolver, 'remote');
+  const remote = c.dns.servers.find((x: any) => x.tag === 'remote');
+  assert.equal(remote.type, 'https'); assert.equal(remote.server, '1.1.1.1'); assert.equal(remote.address, undefined);
+  assert.ok(c.dns.servers.every((x: any) => x.address === undefined));
+  assert.equal(c.route.default_domain_resolver, 'bootstrap');
 });
 test('mode discret : VLESS en WebSocket TLS via CDN, sans flow Vision', () => {
   const cdn = { server: { id: 'c', name: 'CDN', host: 'dxxxx.cloudfront.net', port: 443, protocol: 'vless-ws', params: { path: '/ws' } }, credentials: creds } as any;
@@ -61,4 +63,14 @@ test('profil opérateur : remplace le SNI du mode Discret seulement', () => {
   assert.equal(ws.params.sni, 'd.cloudfront.net');                       // l'original n'est pas modifié
   assert.equal(applyOperator(rl, net, 'mtn'), rl);                        // Rapide : inchangé
   assert.equal(applyOperator(ws, net, ''), ws); assert.equal(applyOperator(ws, net, 'inconnu'), ws);
+});
+
+test('DNS : le domaine du serveur VPN est résolu hors tunnel (« bootstrap »), le trafic utilisateur via « remote »', () => {
+  const ws = { server: { id: 'w', name: 'w', host: 'cdn.exemple.com', port: 8443, protocol: 'vless-ws' as const, params: {} }, credentials: { name: 'n', uuid: 'u', password: 'p' } };
+  const c: any = buildSingboxConfig(ws, S, '9.9.9.9');
+  const boot = c.dns.servers.find((x: any) => x.tag === 'bootstrap'), remote = c.dns.servers.find((x: any) => x.tag === 'remote');
+  assert.equal(boot.server, '9.9.9.9'); assert.equal(boot.detour, undefined);      // direct : pas de détour par le tunnel
+  assert.equal(remote.detour, 'proxy'); assert.equal(c.dns.final, 'remote');
+  assert.equal(c.route.default_domain_resolver, 'bootstrap');                      // sinon : impasse (le serveur se résout à travers lui-même)
+  assert.equal((buildSingboxConfig(ws, S) as any).dns.servers[0].server, '1.1.1.1');
 });

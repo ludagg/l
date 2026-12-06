@@ -34,11 +34,13 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
 
   private fun start(config: String, dnstt: String?) {
     if (dnstt != null) startDnstt(org.json.JSONObject(dnstt))
+    // Résolveur de l'opérateur, lu AVANT l'ouverture du TUN : il sert à trouver l'adresse du serveur VPN (domaine du CDN).
+    val cfg = config.replace("@@SYSTEM_DNS@@", runCatching { systemDns() }.getOrDefault("1.1.1.1"))
     setupLibbox()
     val s = Libbox.newCommandServer(this, BoxPlatform(this))
     server = s
     s.start()
-    s.startOrReloadService(config, OverrideOptions())
+    s.startOrReloadService(cfg, OverrideOptions())
     listener?.invoke("connected", null, null)
     watchTraffic()
   }

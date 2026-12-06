@@ -8,7 +8,10 @@ export const DNSTT_LOCAL_PORT = 7000;
  * sortie VLESS Reality (mode Rapide) ou SOCKS vers dnstt-client local (mode Secours).
  * Fonction pure : le module natif ne fait que la passer à libbox.
  */
-export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Settings) {
+/** Remplacé par le module natif avec le résolveur DNS de l'opérateur, lu avant l'ouverture du tunnel. */
+export const SYSTEM_DNS = '@@SYSTEM_DNS@@';
+
+export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Settings, bootstrapDns = '1.1.1.1') {
   const dns = server.protocol === 'dnstt';
   const ws = server.protocol === 'vless-ws';
   const outbound = ws
@@ -27,10 +30,12 @@ export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Se
   if (s.blockQuic) rules.push({ network: 'udp', port: 443, action: 'reject' }); // force HTTP/2 sur TCP
   return {
     log: { level: 'warn' },
-    dns: { servers: [{ type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' }], final: 'remote' },
+    // « bootstrap » (sans détour) résout le domaine du serveur VPN lui-même : sans lui, le serveur ne se joint qu'à travers lui-même
+    // (impasse). « remote » sert au trafic de l'utilisateur, via le tunnel.
+    dns: { servers: [{ type: 'udp', tag: 'bootstrap', server: bootstrapDns }, { type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' }], final: 'remote' },
     inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30'], auto_route: true, strict_route: s.killSwitch, stack: 'system' }],
     outbounds: [outbound, { type: 'direct', tag: 'direct' }],
-    route: { rules, final: 'proxy', auto_detect_interface: true, default_domain_resolver: 'remote' },
+    route: { rules, final: 'proxy', auto_detect_interface: true, default_domain_resolver: 'bootstrap' },
   };
 }
 
