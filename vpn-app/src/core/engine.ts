@@ -1,4 +1,5 @@
-import { nativeEngineReady, VpnBridge, vpnBridgeEvents } from '../../modules/vpn-bridge';
+import { nativeEngineReady, takeCrashReport, VpnBridge, vpnBridgeEvents } from '../../modules/vpn-bridge';
+export { takeCrashReport };
 import { buildDnsttArgs, buildSingboxConfig, SYSTEM_DNS } from './singboxConfig';
 import { ConnectConfig, Settings, TrafficStats, VpnStatus } from './types';
 

@@ -19,6 +19,8 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
   private var server: CommandServer? = null
   private var client: CommandClient? = null
 
+  override fun onCreate() { super.onCreate(); CrashReports.install(this) }
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_START -> {

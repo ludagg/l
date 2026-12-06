@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createEngine, engineMessages } from './engine';
+import { createEngine, engineMessages, takeCrashReport } from './engine';
 import { Api, ApiError, Identity } from './api';
 import { API_URL, APP_VERSION } from './config';
 import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from './device';
@@ -101,6 +101,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const b = engine.onStats((st) => { setStats(st); setDownHistory((h) => [...h.slice(-29), st.downBps]); });
     const m = engineMessages.on((msg) => { log('error', `moteur : ${msg}`); notify(msg.slice(0, 140), 'error'); });
+    const crash = takeCrashReport();
+    if (crash) { log('error', `plantage précédent du moteur :\n${crash}`); notify('Le moteur avait planté : détails dans Réglages > Avancé (journal)', 'error'); }
     return () => { a(); b(); m(); };
   }, [engine, log, notify]);
 

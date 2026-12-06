@@ -18,7 +18,12 @@ class VpnBridgeModule : Module() {
     Name("VpnBridge")
     Events("onStatus", "onStats")
 
-        Function("isReady") { KryptonVpnService.ENGINE_AVAILABLE }
+    OnCreate { appContext.reactContext?.let { CrashReports.install(it) } }
+
+    Function("isReady") { KryptonVpnService.ENGINE_AVAILABLE }
+
+    // Rapport du dernier plantage (moteur Go ou code Kotlin), "" s'il n'y en a pas.
+    Function("takeCrashReport") { appContext.reactContext?.let { CrashReports.take(it) } ?: "" }
 
     // Demande l'autorisation système VPN (boîte de dialogue Android).
     AsyncFunction("prepare") { promise: Promise ->
