@@ -65,7 +65,17 @@ class BoxPlatform(private val service: VpnService) : PlatformInterface {
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { push(listener, network) }
     }
     callback = cb
-    cm.registerDefaultNetworkCallback(cb)
+    val req = android.net.NetworkRequest.Builder()
+      .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+      .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+      .build()
+    try {
+      cm.registerDefaultNetworkCallback(cb)
+    } catch (e: SecurityException) {
+      // Certains Android/ROM refusent le callback par défaut : on se rabat sur une requête classique.
+      cm.registerNetworkCallback(req, cb)
+    }
   }
 
   private fun push(l: InterfaceUpdateListener, n: Network) {
