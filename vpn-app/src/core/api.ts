@@ -1,5 +1,5 @@
 import { hmacSha256Hex } from './crypto';
-import { AccountDevices, ConnectConfig, Plan, PlanOffer, Server, VersionInfo } from './types';
+import { AccountDevices, ConnectConfig, Network, Plan, PlanOffer, Server, VersionInfo } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -61,7 +61,7 @@ export class Api {
 
   version(v: string) { return this.fetchJson<VersionInfo>(`/mobile/version?v=${encodeURIComponent(v)}`, { method: 'GET' }); }
   accessState() { return this.signed<Plan>('GET', '/mobile/access-state'); }
-  servers() { return this.signed<{ servers: Server[] }>('GET', '/mobile/servers').then((r) => r.servers); }
+  servers() { return this.signed<{ servers: Server[]; network?: Network }>('GET', '/mobile/servers').then((r) => ({ servers: r.servers, network: r.network ?? { cdnFirst: false, operators: [] } })); }
   /** Offres en vente + numéro WhatsApp de vente (paiement manuel). */
   plans() { return this.signed<{ plans: PlanOffer[]; whatsapp: string | null }>('GET', '/mobile/plans'); }
   connect(serverId: string) { return this.signed<ConnectConfig>('POST', '/mobile/connect', { serverId }); }

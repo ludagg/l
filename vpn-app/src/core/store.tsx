@@ -6,13 +6,13 @@ import { createEngine } from './engine';
 import { Api, ApiError, Identity } from './api';
 import { API_URL, APP_VERSION } from './config';
 import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from './device';
-import { FALLBACK_SERVERS, fallbackOrder, modeOf } from './servers';
+import { FALLBACK_SERVERS, applyOperator, fallbackOrder, modeOf, orderServers } from './servers';
 import { t } from '../i18n';
 export type TabKey = 'home' | 'servers' | 'plan' | 'settings';
-import { AccountDevices, ConnectConfig, LogEntry, Mode, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
+import { AccountDevices, ConnectConfig, LogEntry, Mode, Network, Plan, PlanOffer, Server, Settings, TrafficStats, VersionInfo, VpnStatus } from './types';
 
 
-const DEFAULTS: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '' };
+const DEFAULTS: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '', operator: '' };
 const NO_PLAN: Plan = { active: false, totalBytes: 0, usedBytes: 0, expiresAt: null };
 const ZERO: TrafficStats = { upBps: 0, downBps: 0, upBytes: 0, downBytes: 0 };
 
@@ -24,7 +24,7 @@ interface Ctx {
   ready: boolean; onboarded: boolean; finishOnboarding(): void;
   tab: TabKey; setTab(t: TabKey): void;
   status: VpnStatus; stats: TrafficStats; plan: Plan; deviceId: string; logs: LogEntry[]; online: boolean;
-  servers: Server[]; server: Server; setServer(s: Server): void; mode: Mode; setMode(m: Mode): void;
+  servers: Server[]; network: Network; server: Server; setServer(s: Server): void; mode: Mode; setMode(m: Mode): void;
   offers: PlanOffer[]; whatsapp: string | null; version: VersionInfo | null;
   settings: Settings; updateSettings(p: Partial<Settings>): void;
   pendingToken: string | null; clearPendingToken(): void;
@@ -51,6 +51,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState(true);
   const [servers, setServers] = useState<Server[]>(FALLBACK_SERVERS);
   const [server, setServerState] = useState<Server>(FALLBACK_SERVERS[0]);
+  const [network, setNetwork] = useState<Network>({ cdnFirst: false, operators: [] });
   const [offers, setOffers] = useState<PlanOffer[]>([]);
   const [whatsapp, setWhatsapp] = useState<string | null>(null);
   const [version, setVersion] = useState<VersionInfo | null>(null);
@@ -77,7 +78,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const s = await cached<Settings>('settings'); if (s) setSettings({ ...DEFAULTS, ...s });
       setOnboarded((await AsyncStorage.getItem('onboarded')) === '1');
       const p = await cached<Plan>('plan'); if (p) setPlan(p);
-      const sv = await cached<Server[]>('servers'); if (sv?.length) { setServers(sv); setServerState(sv[0]); }
+      const nw = await cached<Network>('network'); if (nw) setNetwork(nw);
+      const sv = await cached<Server[]>('servers'); if (sv?.length) { const o = orderServers(sv, !!nw?.cdnFirst); setServers(o); setServerState(o[0]); }
       const of = await cached<PlanOffer[]>('offers'); if (of) setOffers(of);
       setWhatsapp(await AsyncStorage.getItem('whatsapp'));
       setTrialUsed((await AsyncStorage.getItem('trialUsed')) === '1');
@@ -104,7 +106,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshAll = useCallback(async () => {
     if (!api) return;
     try {
-      const [p, sv, of] = await guard(() => Promise.all([api.accessState(), api.servers(), api.plans()]));
+      const [p, svr, of] = await guard(() => Promise.all([api.accessState(), api.servers(), api.plans()]));
+      const sv = orderServers(svr.servers, svr.network.cdnFirst); setNetwork(svr.network); cache('network', svr.network);
       setPlan(p); cache('plan', p);
       if (sv.length) { setServers(sv); cache('servers', sv); setServerState((cur) => sv.find((x) => x.id === cur.id) ?? sv[0]); }
       setOffers(of.plans); cache('offers', of.plans);
@@ -156,15 +159,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       log('warn', 'hors ligne : identifiants en cache');
       cfg = { server: target, credentials: creds };
     }
-    await engine.connect(cfg, settings);
-  }, [api, engine, guard, log, settings]);
+    await engine.connect({ ...cfg, server: applyOperator(cfg.server, network, settings.operator) }, settings);
+  }, [api, engine, guard, log, settings, network]);
 
   const toggle = useCallback(async () => {
     if (status === 'connected') { wantConnected.current = false; return engine.disconnect(); }
     if (status !== 'disconnected' && status !== 'error') return;
     if (!api) return;
     wantConnected.current = true; retries.current = 0;
-    const order = fallbackOrder(server, servers, settings.dnsFallback);
+    const order = fallbackOrder(server, servers, settings.dnsFallback, network.cdnFirst);
     let failure = '';
     for (const target of order) {
       try { log('info', `connexion à ${target.name}`); await connectOnce(target); if (target.id !== server.id) log('warn', t('home.fallbackUsed')); return; }
@@ -172,7 +175,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     wantConnected.current = false; setStatus('error');
     notify(failure || t('err.connect'), 'error');
-  }, [status, api, server, servers, settings.dnsFallback, engine, connectOnce, log, notify]);
+  }, [status, api, server, servers, network.cdnFirst, settings.dnsFallback, engine, connectOnce, log, notify]);
 
   // Reconnexion automatique si le tunnel tombe sans action de l'utilisateur (3 essais espacés).
   useEffect(() => {
@@ -184,7 +187,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const mode = modeOf(server);
   const value: Ctx = {
     ready, onboarded, finishOnboarding: () => { setOnboarded(true); AsyncStorage.setItem('onboarded', '1'); },
-    tab, setTab, status, stats, plan, deviceId, logs, online, servers, server, setServer: setServerState, mode,
+    tab, setTab, status, stats, plan, deviceId, logs, online, servers, network, server, setServer: setServerState, mode,
     setMode: (m) => { const s = servers.find((x) => modeOf(x) === m); if (s) setServerState(s); else log('warn', t('err.noServer')); },
     offers, whatsapp, version, settings, refreshAll,
     updateSettings: (p) => setSettings((s) => { const n = { ...s, ...p }; cache('settings', n); return n; }),

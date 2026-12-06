@@ -415,13 +415,52 @@ export class Service {
     this.db.prepare("INSERT INTO meta (k,v) VALUES ('system',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify(clean));
   }
 
+  // ---------- réseau : profils par opérateur, ordre de repli ----------
+  getNetwork(): { cdnFirst: boolean; operators: { id: string; name: string; sni: string }[] } {
+    const raw = (this.db.prepare("SELECT v FROM meta WHERE k='network'").get() as { v: string } | undefined)?.v;
+    const n = raw ? JSON.parse(raw) : {};
+    return { cdnFirst: !!n.cdnFirst, operators: Array.isArray(n.operators) ? n.operators : [] };
+  }
+  setNetwork(n: { cdnFirst?: unknown; operators?: unknown }) {
+    const host = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
+    const ops = Array.isArray(n.operators) ? n.operators : [];
+    if (ops.length > 10) throw new HttpError(400, '10 opérateurs au maximum');
+    const seen = new Set<string>();
+    const operators = ops.map((o: any) => {
+      const name = typeof o?.name === 'string' ? o.name.trim().slice(0, 40) : '';
+      const sni = typeof o?.sni === 'string' ? o.sni.trim().toLowerCase() : '';
+      if (!name || !host.test(sni)) throw new HttpError(400, 'opérateur invalide : nom et domaine requis');
+      const id = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'op';
+      if (seen.has(id)) throw new HttpError(400, 'opérateur en double : ' + name);
+      seen.add(id);
+      return { id, name, sni };
+    });
+    const clean = { cdnFirst: n.cdnFirst === true, operators };
+    this.db.prepare("INSERT INTO meta (k,v) VALUES ('network',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify(clean));
+    return clean;
+  }
+  /** Serveur du mode Discret (le premier vless-ws), modifiable depuis la console. */
+  getDiscret() { return this.listServers(true).find((s) => s.protocol === 'vless-ws') ?? null; }
+  setDiscret(d: { host?: unknown; sni?: unknown; ws_host?: unknown; path?: unknown; name?: unknown }) {
+    const host = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
+    const h = typeof d.host === 'string' ? d.host.trim().toLowerCase() : '';
+    const sni = typeof d.sni === 'string' && d.sni.trim() ? d.sni.trim().toLowerCase() : h;
+    const wsHost = typeof d.ws_host === 'string' && d.ws_host.trim() ? d.ws_host.trim().toLowerCase() : h;
+    const path = typeof d.path === 'string' && d.path.trim() ? d.path.trim() : '/ws';
+    if (![h, sni, wsHost].every((x) => host.test(x))) throw new HttpError(400, 'domaine invalide');
+    if (!/^\/[A-Za-z0-9._~\/-]{0,100}$/.test(path)) throw new HttpError(400, 'chemin invalide (ex. /ws)');
+    const cur = this.getDiscret();
+    this.upsertServer({ id: cur?.id ?? 'discret', name: typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 40) : cur?.name ?? 'Discret (CDN)', protocol: 'vless-ws', host: h, port: cur?.port ?? 443,
+      params: { sni, ws_host: wsHost, path }, weight: cur?.weight ?? 1, active: cur ? !!cur.active : true });
+  }
+
   // ---------- sauvegarde / restauration (JSON) ----------
   private static BACKUP_TABLES = ['devices', 'resellers', 'tokens', 'plans', 'servers', 'device_creds', 'payments', 'links', 'traffic_daily', 'audit'];
   /** Export complet. Contient les secrets d'appareils et les empreintes de jetons : à conserver comme un mot de passe. */
   backup() {
     const tables: Record<string, unknown[]> = {};
     for (const t of Service.BACKUP_TABLES) tables[t] = this.db.prepare(`SELECT * FROM ${t}`).all();
-    return { app: 'krypton', version: 1, at: new Date(this.now()).toISOString(), tables };
+    return { app: 'krypton', version: 1, at: new Date(this.now()).toISOString(), network: this.getNetwork(), tables };
   }
   /** Remplace TOUTES les données par celles de la sauvegarde (transaction : tout ou rien). */
   restore(data: any): Record<string, number> {
@@ -441,6 +480,7 @@ export class Service {
         }
         counts[t] = rows.length;
       }
+      if (data.network) this.setNetwork(data.network);
     });
     return counts;
   }

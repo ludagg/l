@@ -108,7 +108,7 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     m.addHook('preHandler', deviceAuth);
 
     m.get('/mobile/access-state', async (req) => svc.accessState(req.deviceId!));
-    m.get('/mobile/servers', async () => ({ servers: svc.listServers().map((s) => ({ id: s.id, name: s.name, protocol: s.protocol, host: s.host, port: s.port, params: s.params })) }));
+    m.get('/mobile/servers', async () => ({ network: svc.getNetwork(), servers: svc.listServers().map((s) => ({ id: s.id, name: s.name, protocol: s.protocol, host: s.host, port: s.port, params: s.params })) }));
     // Vente manuelle : l'app ouvre WhatsApp vers ce numéro (format international, sans +).
     m.get('/mobile/plans', async () => ({ plans: svc.listPlans(), whatsapp: cfg.whatsapp ?? null }));
     m.post('/mobile/connect', async (req) => {
@@ -246,6 +246,14 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       svc.upsertServer(s); svc.audit('admin', 'server.upsert', s.id, `${s.protocol} ${s.host}:${s.port}`); return { ok: true };
     });
     admin.delete('/servers/:id', async (req) => { if (!svc.deleteServer((req.params as any).id)) throw new HttpError(404, 'Introuvable'); svc.audit('admin', 'server.delete', (req.params as any).id); return { ok: true }; });
+    admin.get('/network', async () => ({ ...svc.getNetwork(), discret: svc.getDiscret() }));
+    admin.post('/network', async (req) => {
+      const b = (req.body ?? {}) as { cdnFirst?: unknown; operators?: unknown; discret?: any };
+      const n = svc.setNetwork(b);
+      if (b.discret) svc.setDiscret(b.discret);
+      svc.audit('admin', 'network.update', undefined, `${n.operators.length} opérateur(s) · Discret en premier : ${n.cdnFirst ? 'oui' : 'non'}${b.discret ? ' · serveur Discret modifié' : ''}`);
+      return { ok: true, ...n };
+    });
     admin.get('/plans', async () => ({ plans: svc.listPlans(true) }));
     admin.post('/plans', async (req) => {
       const p = (req.body ?? {}) as any;

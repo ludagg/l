@@ -91,7 +91,7 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 <div class="actions"><button class="btn main" id="credit">Créditer</button><button class="btn" data-close>Fermer</button></div></div></div>
 
 <div class="sheet" id="shMore"><div><h2>Gestion</h2>
-<div class="tabs" id="tabs"><button data-tab="devices" class="on">Appareils</button><button data-tab="plans">Forfaits</button><button data-tab="resellers">Revendeurs</button><button data-tab="audit">Journal</button><button data-tab="data">Données</button></div>
+<div class="tabs" id="tabs"><button data-tab="devices" class="on">Appareils</button><button data-tab="plans">Forfaits</button><button data-tab="network">Réseau</button><button data-tab="resellers">Revendeurs</button><button data-tab="audit">Journal</button><button data-tab="data">Données</button></div>
 
 <div id="tab-devices"><input id="dq" placeholder="Rechercher un ID appareil" autocomplete="off"><div class="fl" id="dfl"></div><div id="dlist"></div><div class="msg" id="dmsg"></div></div>
 
@@ -102,6 +102,15 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 <label>Prix (FCFA)<input id="pprice" type="number" min="0" value="1000"></label><label>Appareils<input id="pdev" type="number" min="1" max="10" value="1"></label></div>
 <label style="display:flex;gap:8px;align-items:center"><input id="pact" type="checkbox" checked style="width:auto;min-height:0">Proposé à la vente</label>
 <div class="msg" id="pmsg"></div><div class="actions"><button class="btn main" id="psave">Enregistrer</button></div></div>
+
+<div id="tab-network" hidden><p class="sub">Mode Discret (CloudFront) et hôtes de camouflage par opérateur. Appliqué aux appareils à leur prochaine synchronisation, sans nouvelle version de l'app.</p>
+<label>Distribution CloudFront (adresse de connexion)<input id="nhost" placeholder="d1xxxx.cloudfront.net" autocapitalize="none"></label>
+<label>Domaine d'origine (en-tête Host WebSocket)<input id="nws" placeholder="origine.exemple.com" autocapitalize="none"></label>
+<div class="grid2"><label>SNI par défaut<input id="nsni" placeholder="(= distribution)" autocapitalize="none"></label><label>Chemin WebSocket<input id="npath" placeholder="/ws" autocapitalize="none"></label></div>
+<h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Hôte de camouflage par opérateur</h3><div id="nops"></div>
+<div class="actions"><button class="btn" id="nadd">+ Ajouter un opérateur</button></div>
+<label style="display:flex;gap:8px;align-items:center"><input id="nfirst" type="checkbox" style="width:auto;min-height:0">Discret en premier (choix par défaut et ordre de repli)</label>
+<div class="msg" id="nmsg"></div><div class="actions"><button class="btn main" id="nsave">Enregistrer la configuration</button></div></div>
 
 <div id="tab-resellers" hidden><div id="rlist"></div>
 <h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Nouveau revendeur</h3><input id="rname" placeholder="Nom de la boutique">
@@ -187,10 +196,10 @@ async function act(p,body,okMsg){const m=$('rmsg');m.className='msg';try{await a
 $('rvTok').onclick=()=>act('tokens/revoke',{code:$('rv').value.trim()},'Jeton révoqué');
 
 /* --- onglets --- */
-const loaders={devices:loadDevices,plans:loadPlansTab,resellers:loadResellers,audit:loadAudit,data:function(){}};
+const loaders={network:loadNetwork,devices:loadDevices,plans:loadPlansTab,resellers:loadResellers,audit:loadAudit,data:function(){}};
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 function showTab(t){document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
-  ['devices','plans','resellers','audit','data'].forEach(x=>$('tab-'+x).hidden=x!==t);loaders[t]()}
+  ['devices','plans','network','resellers','audit','data'].forEach(x=>$('tab-'+x).hidden=x!==t);loaders[t]()}
 $('bMore').onclick=()=>{open('shMore');showTab('devices')};
 function flash(id,ok,t){const m=$(id);m.className='msg '+(ok?'ok':'err');m.textContent=t}
 const when=iso=>iso?new Date(iso).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
@@ -225,6 +234,21 @@ async function loadPlansTab(){
       const b=el('button','mini','Modifier');b.onclick=()=>{$('pid').value=p.id;$('pname').value=p.name;$('pgb').value=Math.round(p.bytes/1073741824*100)/100;$('pdays').value=p.days;$('pprice').value=p.price;$('pdev').value=p.max_devices;$('pact').checked=!!p.active};row.appendChild(b);L.appendChild(row)});
     if(!r.plans.length)L.appendChild(el('div','sub','Aucun forfait.'))}catch(e){flash('pmsg',false,e.message)}}
 $('psave').onclick=async()=>{try{await api('plans',{method:'POST',body:JSON.stringify({id:$('pid').value.trim(),name:$('pname').value.trim(),gb:+$('pgb').value,days:+$('pdays').value,price:+$('pprice').value,devices:+$('pdev').value,active:$('pact').checked})});flash('pmsg',true,'Forfait enregistré');loadPlansTab();reloadPlans()}catch(e){flash('pmsg',false,e.message)}};
+
+/* réseau */
+let nops=[];
+function drawOps(){const L=$('nops');L.textContent='';
+  if(!nops.length)L.appendChild(el('div','sub','Aucun profil : tous les opérateurs utilisent le SNI par défaut.'));
+  nops.forEach((o,i)=>{const r=el('div','grid2');const a=el('input');a.placeholder='Orange CM';a.value=o.name;a.oninput=()=>{o.name=a.value};
+    const b=el('input');b.placeholder='m.exemple.com';b.value=o.sni;b.autocapitalize='none';b.oninput=()=>{o.sni=b.value};
+    const w=el('div');w.style.display='flex';w.style.gap='6px';w.style.alignItems='center';b.style.flex='1';w.appendChild(b);const x=el('button','mini err','×');x.onclick=()=>{nops.splice(i,1);drawOps()};w.appendChild(x);r.appendChild(a);r.appendChild(w);L.appendChild(r)})}
+async function loadNetwork(){
+  try{const r=await api('network');nops=r.operators.map(o=>({name:o.name,sni:o.sni}));$('nfirst').checked=!!r.cdnFirst;
+    const d=r.discret||{params:{}};$('nhost').value=d.host||'';$('nws').value=d.params.ws_host||'';$('nsni').value=d.params.sni||'';$('npath').value=d.params.path||'/ws';drawOps()}catch(e){flash('nmsg',false,e.message)}}
+$('nadd').onclick=()=>{nops.push({name:'',sni:''});drawOps()};
+$('nsave').onclick=async()=>{try{const body={cdnFirst:$('nfirst').checked,operators:nops};
+    if($('nhost').value.trim())body.discret={host:$('nhost').value,ws_host:$('nws').value,sni:$('nsni').value,path:$('npath').value};
+    await api('network',{method:'POST',body:JSON.stringify(body)});flash('nmsg',true,'Configuration enregistrée');loadNetwork()}catch(e){flash('nmsg',false,e.message)}};
 
 /* revendeurs */
 async function loadResellers(){

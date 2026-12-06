@@ -11,7 +11,7 @@ import { Settings } from '../core/types';
 import { APP_VERSION, BRAND, SUPPORT } from '../core/config';
 import { t } from '../i18n';
 
-const ROWS: [keyof Omit<Settings, 'apiUrl'>, IconName, string, string][] = [
+const ROWS: [Exclude<keyof Settings, 'apiUrl' | 'operator'>, IconName, string, string][] = [
   ['killSwitch', 'lock', 'settings.kill', 'settings.killSub'], ['autoReconnect', 'refresh', 'settings.reconnect', 'settings.reconnectSub'],
   ['blockQuic', 'shield', 'settings.quic', 'settings.quicSub'], ['dnsFallback', 'wifi', 'settings.dns', 'settings.dnsSub'],
 ];
@@ -37,7 +37,7 @@ function Faq() {
 }
 
 export default function SettingsScreen() {
-  const { settings, updateSettings, logs, whatsapp } = useApp();
+  const { settings, updateSettings, logs, whatsapp, network } = useApp();
   const [adv, setAdv] = useState(false);
   const contact = whatsapp ? `https://wa.me/${whatsapp}` : SUPPORT.whatsapp ? `https://wa.me/${SUPPORT.whatsapp}` : SUPPORT.telegram ? `https://t.me/${SUPPORT.telegram}` : SUPPORT.email ? `mailto:${SUPPORT.email}` : '';
   return (
@@ -54,6 +54,23 @@ export default function SettingsScreen() {
           </View>
         ))}
       </Card>
+
+      {network.operators.length > 0 && (
+        <Card>
+          <Row icon="wifi" title={t('settings.operator')} sub={t('settings.operatorSub')} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md }}>
+            {[{ id: '', name: t('settings.operatorAuto') }, ...network.operators].map((o) => {
+              const on = settings.operator === o.id;
+              return (
+                <Pressable key={o.id || 'auto'} onPress={() => updateSettings({ operator: o.id })} accessibilityRole="button" accessibilityState={{ selected: on }}
+                  style={{ minHeight: HIT, paddingHorizontal: space.lg, justifyContent: 'center', borderRadius: radius.md, borderWidth: 1.5, borderColor: on ? c.violet : c.glassBorder, backgroundColor: on ? 'rgba(154,137,255,0.16)' : 'rgba(255,255,255,0.05)' }}>
+                  <T v="bodyStrong" color={on ? c.text : c.dim}>{o.name}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+      )}
 
       <Label>{t('settings.support')}</Label>
       <Card>

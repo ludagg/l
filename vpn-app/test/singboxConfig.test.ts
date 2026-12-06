@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fallbackOrder } from '../src/core/servers';
+import { applyOperator, fallbackOrder, orderServers } from '../src/core/servers';
 import { buildDnsttArgs, buildSingboxConfig } from '../src/core/singboxConfig';
 import { ConnectConfig, Settings } from '../src/core/types';
 
-const S: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '' };
+const S: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '', operator: '' };
 const creds = { name: 'dabc', uuid: '11111111-1111-1111-1111-111111111111', password: 'pw' };
 const fast: ConnectConfig = { credentials: creds, server: { id: 'm', name: 'M', host: 'vpn.test', port: 443, protocol: 'vless-reality', params: { sni: 'www.x.com', public_key: 'PUB', short_id: 'ab' } } };
 const dns: ConnectConfig = { credentials: creds, server: { id: 'd', name: 'D', host: 'ns.test', port: 53, protocol: 'dnstt', params: { domain: 't.test', public_key: 'K' } } };
@@ -42,4 +42,23 @@ test('ordre de bascule : rapide -> discret -> secours', () => {
   assert.deepEqual(fallbackOrder(all[2], all, true).map((s) => s.id), ['r', 'w', 'd']);
   assert.deepEqual(fallbackOrder(all[1], all, true).map((s) => s.id), ['w', 'd']);
   assert.deepEqual(fallbackOrder(all[2], all, false).map((s) => s.id), ['r']);
+});
+
+test('Discret en premier : liste et repli réordonnés', () => {
+  const mk = (id: string, protocol: any) => ({ id, name: id, host: 'h', port: 1, protocol, params: {} });
+  const all = [mk('d', 'dnstt'), mk('r', 'vless-reality'), mk('w', 'vless-ws')];
+  assert.deepEqual(orderServers(all, false).map((s) => s.id), ['r', 'w', 'd']);
+  assert.deepEqual(orderServers(all, true).map((s) => s.id), ['w', 'r', 'd']);
+  assert.deepEqual(fallbackOrder(all[2], all, true, true).map((s) => s.id), ['w', 'r', 'd']);
+  assert.deepEqual(fallbackOrder(all[1], all, true, true).map((s) => s.id), ['r', 'd']);
+});
+test('profil opérateur : remplace le SNI du mode Discret seulement', () => {
+  const net = { cdnFirst: false, operators: [{ id: 'mtn', name: 'MTN', sni: 'mtnplay.com' }] };
+  const ws = { id: 'w', name: 'w', host: 'd.cloudfront.net', port: 443, protocol: 'vless-ws' as const, params: { sni: 'd.cloudfront.net', ws_host: 'o.example.com' } };
+  const rl = { id: 'r', name: 'r', host: 'h', port: 443, protocol: 'vless-reality' as const, params: { sni: 'x.com' } };
+  const o = applyOperator(ws, net, 'mtn');
+  assert.equal(o.params.sni, 'mtnplay.com'); assert.equal(o.params.ws_host, 'o.example.com'); assert.equal(o.host, 'd.cloudfront.net');
+  assert.equal(ws.params.sni, 'd.cloudfront.net');                       // l'original n'est pas modifié
+  assert.equal(applyOperator(rl, net, 'mtn'), rl);                        // Rapide : inchangé
+  assert.equal(applyOperator(ws, net, ''), ws); assert.equal(applyOperator(ws, net, 'inconnu'), ws);
 });

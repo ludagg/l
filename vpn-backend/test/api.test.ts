@@ -335,3 +335,28 @@ test('admin : plans (y compris désactivés) et sauvegarde / restauration', asyn
   assert.equal(s.active, true);
   assert.equal((await app.inject({ method: 'POST', url: '/admin/restore', payload: { confirm: 'RESTAURER', data } })).statusCode, 401);
 });
+
+test('réseau : profils par opérateur, serveur Discret, ordre de repli, sauvegarde', async () => {
+  const app = setup(); const a = await device(app, 'device-netaaaa1');
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: admin, payload });
+  assert.equal((await app.inject({ method: 'GET', url: '/admin/network' })).statusCode, 401);
+  assert.deepEqual((await a.call('GET', '/mobile/servers')).json().network, { cdnFirst: false, operators: [] });
+  assert.equal((await post('/admin/network', { operators: [{ name: 'Orange', sni: 'pas un domaine' }] })).statusCode, 400);
+  assert.equal((await post('/admin/network', { operators: [{ name: 'Orange', sni: 'm.a.com' }, { name: 'orange', sni: 'm.b.com' }] })).statusCode, 400);
+  assert.equal((await post('/admin/network', { discret: { host: 'd1x.cloudfront.net', path: 'ws' } })).statusCode, 400);
+  const ok = await post('/admin/network', { cdnFirst: true, operators: [{ name: 'Orange CM', sni: 'M.Batch.com' }, { name: 'MTN', sni: 'mtnplay.com' }], discret: { host: 'd1x.cloudfront.net', ws_host: 'origin.example.com', path: '/ws' } });
+  assert.equal(ok.statusCode, 200, ok.body);
+  const net = (await a.call('GET', '/mobile/servers')).json();
+  assert.deepEqual(net.network, { cdnFirst: true, operators: [{ id: 'orange-cm', name: 'Orange CM', sni: 'm.batch.com' }, { id: 'mtn', name: 'MTN', sni: 'mtnplay.com' }] });
+  const ws = net.servers.find((s: any) => s.protocol === 'vless-ws');
+  assert.equal(ws.host, 'd1x.cloudfront.net'); assert.equal(ws.params.ws_host, 'origin.example.com'); assert.equal(ws.params.sni, 'd1x.cloudfront.net');
+  await post('/admin/network', { cdnFirst: true, operators: [], discret: { host: 'd2.cloudfront.net' } });   // met à jour sans dupliquer
+  assert.equal((await a.call('GET', '/mobile/servers')).json().servers.filter((s: any) => s.protocol === 'vless-ws').length, 1);
+  assert.ok((await app.inject({ method: 'GET', url: '/admin/audit', headers: admin })).json().entries.some((e: any) => e.action === 'network.update'));
+  // la sauvegarde conserve le réseau
+  await post('/admin/network', { cdnFirst: true, operators: [{ name: 'MTN', sni: 'mtnplay.com' }] });
+  const data = (await app.inject({ method: 'GET', url: '/admin/backup', headers: admin })).json();
+  await post('/admin/network', { cdnFirst: false, operators: [] });
+  assert.equal((await post('/admin/restore', { confirm: 'RESTAURER', data })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'GET', url: '/admin/network', headers: admin })).json().operators[0].id, 'mtn');
+});

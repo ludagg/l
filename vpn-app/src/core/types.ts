@@ -29,6 +29,9 @@ export interface VersionInfo { latest: string | null; min: string | null; downlo
 
 export interface TrafficStats { upBps: number; downBps: number; upBytes: number; downBytes: number }
 
-export interface Settings { killSwitch: boolean; autoReconnect: boolean; blockQuic: boolean; dnsFallback: boolean; apiUrl: string }
+export interface Settings { killSwitch: boolean; autoReconnect: boolean; blockQuic: boolean; dnsFallback: boolean; apiUrl: string; operator: string }
+
+/** Réglages réseau envoyés par le serveur : profils par opérateur (hôte de camouflage) et ordre par défaut. */
+export interface Network { cdnFirst: boolean; operators: { id: string; name: string; sni: string }[] }
 
 export interface LogEntry { t: number; level: 'info' | 'warn' | 'error'; msg: string }

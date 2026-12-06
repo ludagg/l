@@ -77,3 +77,10 @@ La collecte (`vpn-server/scripts/collect_usage.py`) envoie le détail envoi/réc
 - **État du VPS** : `collect_usage.py` envoie charge, mémoire, swap, disque et uptime avec chaque collecte ; affiché dans le tableau de bord (jauges orange > 75 %, rouge > 90 %).
 - **Forfaits et revendeurs** : créer / modifier / masquer un forfait (`GET/POST /admin/plans`), créer, désactiver ou réactiver un revendeur (`GET /admin/resellers`, `POST /admin/resellers/active`).
 - **Sauvegarde** : `GET /admin/backup` (JSON complet, contient les secrets d'appareils : à garder comme un mot de passe) et `POST /admin/restore` (`{confirm:"RESTAURER", data}`, remplace tout, transaction tout-ou-rien). Pensez à une copie hors du VPS.
+
+### Réseau (onglet « Réseau »)
+- **Serveur Discret** : adresse de la distribution CloudFront, domaine d'origine (en-tête Host WebSocket), SNI par défaut, chemin WebSocket. `GET/POST /admin/network` (le serveur `vless-ws` est créé ou mis à jour, jamais dupliqué).
+- **Profils par opérateur** (10 max) : un nom et un domaine de camouflage (SNI) par opérateur. Envoyés aux apps avec `GET /mobile/servers` (champ `network`). L'utilisateur choisit son opérateur dans Réglages (« Auto » = SNI par défaut) ; le profil ne remplace que le SNI du mode Discret.
+- **Discret en premier** : liste des serveurs et ordre de repli réordonnés pour tous les appareils.
+- Tout est appliqué à la synchronisation suivante, sans nouvelle version de l'app, et inclus dans la sauvegarde JSON.
+- Les domaines de camouflage dépendent de la gratuité accordée par l'opérateur : à tester sur place (carte SIM, solde à 0) et à ajuster ici quand ils cessent de passer.
