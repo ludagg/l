@@ -106,6 +106,7 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 <div id="tab-network" hidden><p class="sub">Mode Discret (CloudFront) et hôtes de camouflage par opérateur. Appliqué aux appareils à leur prochaine synchronisation, sans nouvelle version de l'app.</p>
 <label>Distribution CloudFront (adresse de connexion)<input id="nhost" placeholder="d1xxxx.cloudfront.net" autocapitalize="none"></label>
 <label>Domaine d'origine (en-tête Host WebSocket)<input id="nws" placeholder="origine.exemple.com" autocapitalize="none"></label>
+<label>Port<input id="nport" type="number" min="1" max="65535" placeholder="443"></label>
 <div class="grid2"><label>SNI par défaut<input id="nsni" placeholder="(= distribution)" autocapitalize="none"></label><label>Chemin WebSocket<input id="npath" placeholder="/ws" autocapitalize="none"></label></div>
 <h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Hôte de camouflage par opérateur</h3><div id="nops"></div>
 <div class="actions"><button class="btn" id="nadd">+ Ajouter un opérateur</button></div>
@@ -244,10 +245,10 @@ function drawOps(){const L=$('nops');L.textContent='';
     const w=el('div');w.style.display='flex';w.style.gap='6px';w.style.alignItems='center';b.style.flex='1';w.appendChild(b);const x=el('button','mini err','×');x.onclick=()=>{nops.splice(i,1);drawOps()};w.appendChild(x);r.appendChild(a);r.appendChild(w);L.appendChild(r)})}
 async function loadNetwork(){
   try{const r=await api('network');nops=r.operators.map(o=>({name:o.name,sni:o.sni}));$('nfirst').checked=!!r.cdnFirst;
-    const d=r.discret||{params:{}};$('nhost').value=d.host||'';$('nws').value=d.params.ws_host||'';$('nsni').value=d.params.sni||'';$('npath').value=d.params.path||'/ws';drawOps()}catch(e){flash('nmsg',false,e.message)}}
+    const d=r.discret||{params:{}};$('nhost').value=d.host||'';$('nport').value=d.port||'';$('nws').value=d.params.ws_host||'';$('nsni').value=d.params.sni||'';$('npath').value=d.params.path||'/ws';drawOps()}catch(e){flash('nmsg',false,e.message)}}
 $('nadd').onclick=()=>{nops.push({name:'',sni:''});drawOps()};
 $('nsave').onclick=async()=>{try{const body={cdnFirst:$('nfirst').checked,operators:nops};
-    if($('nhost').value.trim())body.discret={host:$('nhost').value,ws_host:$('nws').value,sni:$('nsni').value,path:$('npath').value};
+    if($('nhost').value.trim())body.discret={host:$('nhost').value,port:$('nport').value,ws_host:$('nws').value,sni:$('nsni').value,path:$('npath').value};
     await api('network',{method:'POST',body:JSON.stringify(body)});flash('nmsg',true,'Configuration enregistrée');loadNetwork()}catch(e){flash('nmsg',false,e.message)}};
 
 /* revendeurs */

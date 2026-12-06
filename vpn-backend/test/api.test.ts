@@ -350,7 +350,9 @@ test('réseau : profils par opérateur, serveur Discret, ordre de repli, sauvega
   assert.deepEqual(net.network, { cdnFirst: true, operators: [{ id: 'orange-cm', name: 'Orange CM', sni: 'm.batch.com' }, { id: 'mtn', name: 'MTN', sni: 'mtnplay.com' }] });
   const ws = net.servers.find((s: any) => s.protocol === 'vless-ws');
   assert.equal(ws.host, 'd1x.cloudfront.net'); assert.equal(ws.params.ws_host, 'origin.example.com'); assert.equal(ws.params.sni, 'd1x.cloudfront.net');
-  await post('/admin/network', { cdnFirst: true, operators: [], discret: { host: 'd2.cloudfront.net' } });   // met à jour sans dupliquer
+  assert.equal((await post('/admin/network', { discret: { host: 'd2.cloudfront.net', port: 99999 } })).statusCode, 400);
+  await post('/admin/network', { cdnFirst: true, operators: [], discret: { host: 'd2.cloudfront.net', port: 8443 } });
+  assert.equal((await a.call('GET', '/mobile/servers')).json().servers.find((x: any) => x.protocol === 'vless-ws').port, 8443);   // met à jour sans dupliquer
   assert.equal((await a.call('GET', '/mobile/servers')).json().servers.filter((s: any) => s.protocol === 'vless-ws').length, 1);
   assert.ok((await app.inject({ method: 'GET', url: '/admin/audit', headers: admin })).json().entries.some((e: any) => e.action === 'network.update'));
   // la sauvegarde conserve le réseau

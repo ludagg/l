@@ -441,7 +441,7 @@ export class Service {
   }
   /** Serveur du mode Discret (le premier vless-ws), modifiable depuis la console. */
   getDiscret() { return this.listServers(true).find((s) => s.protocol === 'vless-ws') ?? null; }
-  setDiscret(d: { host?: unknown; sni?: unknown; ws_host?: unknown; path?: unknown; name?: unknown }) {
+  setDiscret(d: { host?: unknown; port?: unknown; sni?: unknown; ws_host?: unknown; path?: unknown; name?: unknown }) {
     const host = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
     const h = typeof d.host === 'string' ? d.host.trim().toLowerCase() : '';
     const sni = typeof d.sni === 'string' && d.sni.trim() ? d.sni.trim().toLowerCase() : h;
@@ -449,8 +449,10 @@ export class Service {
     const path = typeof d.path === 'string' && d.path.trim() ? d.path.trim() : '/ws';
     if (![h, sni, wsHost].every((x) => host.test(x))) throw new HttpError(400, 'domaine invalide');
     if (!/^\/[A-Za-z0-9._~\/-]{0,100}$/.test(path)) throw new HttpError(400, 'chemin invalide (ex. /ws)');
+    const port = d.port === undefined || d.port === '' || d.port === null ? undefined : Number(d.port);
+    if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new HttpError(400, 'port invalide');
     const cur = this.getDiscret();
-    this.upsertServer({ id: cur?.id ?? 'discret', name: typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 40) : cur?.name ?? 'Discret (CDN)', protocol: 'vless-ws', host: h, port: cur?.port ?? 443,
+    this.upsertServer({ id: cur?.id ?? 'discret', name: typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 40) : cur?.name ?? 'Discret (CDN)', protocol: 'vless-ws', host: h, port: port ?? cur?.port ?? 443,
       params: { sni, ws_host: wsHost, path }, weight: cur?.weight ?? 1, active: cur ? !!cur.active : true });
   }
 
