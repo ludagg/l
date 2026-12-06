@@ -91,12 +91,14 @@ test('Discret SSH-WS : sortie SOCKS locale + arguments + bug host opérateur', (
   const out = sb.outbounds.find((o: any) => o.tag === 'proxy');
   assert.equal(out.type, 'socks'); assert.equal(out.server, '127.0.0.1'); assert.equal(out.server_port, 7001);
   const args = buildSshwsArgs(cfg);
-  assert.equal(args.connectAddr, 'd1x.cloudfront.net'); assert.equal(args.port, 80); assert.equal(args.hostHeader, 'd1x.cloudfront.net');
-  assert.equal(args.path, '/ssh-ws'); assert.equal(args.username, 'compte1'); assert.equal(args.password, 'secret'); assert.equal(args.listen, '127.0.0.1:7001');
+  assert.equal(args.connectAddr, 'd1x.cloudfront.net'); assert.equal(args.port, 80);
+  assert.ok(args.payload.includes('Host: d1x.cloudfront.net')); assert.ok(args.payload.includes('GET /ssh-ws'));
+  assert.equal(args.username, 'compte1'); assert.equal(args.password, 'secret'); assert.equal(args.listen, '127.0.0.1:7001');
   // opérateur : on se connecte au bug host, l'en-tête Host reste la distribution
   const net = { cdnFirst: false, frontHost: 'd1x.cloudfront.net', operators: [{ id: 'orange-cm', name: 'Orange CM', sni: 'm.batch.com' }] };
   const o = applyOperator(srv, net, 'orange-cm');
   assert.equal(o.host, 'm.batch.com'); assert.equal(o.params.front_host, 'd1x.cloudfront.net');
-  assert.equal(buildSshwsArgs({ server: o, credentials: cfg.credentials }).connectAddr, 'm.batch.com');
-  assert.equal(buildSshwsArgs({ server: o, credentials: cfg.credentials }).hostHeader, 'd1x.cloudfront.net');
+  const oargs = buildSshwsArgs({ server: o, credentials: cfg.credentials });
+  assert.equal(oargs.connectAddr, 'm.batch.com');                 // TCP vers le bug host
+  assert.ok(oargs.payload.includes('Host: d1x.cloudfront.net'));  // Host = distribution
 });

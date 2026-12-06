@@ -64,8 +64,8 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
   /** Mode Discret (CDN) : client SSH-sur-WebSocket local (127.0.0.1:7001) que sing-box utilise comme sortie SOCKS. */
   private fun startSshws(c: org.json.JSONObject) {
     io.nekohasekai.sshwslib.Sshwslib.start(
-      c.getString("connectAddr"), c.getLong("port"), c.getString("hostHeader"), c.getString("path"),
-      c.optString("ua"), c.getString("username"), c.getString("password"), c.getString("listen"),
+      c.getString("connectAddr"), c.getLong("port"), c.getString("payload"),
+      c.getString("username"), c.getString("password"), c.getString("listen"),
       object : io.nekohasekai.sshwslib.Protector { override fun protect(fd: Int) = this@KryptonVpnService.protect(fd) })
   }
 

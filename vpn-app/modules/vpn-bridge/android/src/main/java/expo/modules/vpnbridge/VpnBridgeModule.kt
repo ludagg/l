@@ -49,6 +49,7 @@ class VpnBridgeModule : Module() {
       KryptonVpnService.logListener = { line -> sendEvent("onLog", mapOf("message" to line)) }
       ctx.startForegroundService(Intent(ctx, KryptonVpnService::class.java)
         .setAction(KryptonVpnService.ACTION_START).putExtra("config", configJson).putExtra("dnstt", dnsttJson).putExtra("sshws", sshwsJson))
+      null   // ne JAMAIS renvoyer le ComponentName : Expo ne sait pas le sérialiser (promesse rejetée)
     }
 
     AsyncFunction("stop") {

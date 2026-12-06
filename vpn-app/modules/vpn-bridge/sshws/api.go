@@ -1,22 +1,22 @@
 // Package sshwslib : client « SSH sur WebSocket via CDN », embarquable dans Android (gomobile).
-// Il ouvre un WebSocket (HTTP clair, port 80 en général) vers le CDN, établit une session SSH par-dessus,
-// et expose un proxy SOCKS5 local. sing-box route tout le trafic du téléphone dans ce SOCKS (comme pour dnstt).
-// C'est l'architecture « bug host » : on se connecte à un domaine non facturé (connectAddr) en mettant la
-// distribution CDN dans l'en-tête Host, et le CDN route vers le serveur SSH d'origine.
+//
+// Reproduit la méthode des apps de tunnel SSH (type NapsternetV) : on ouvre une connexion TCP en clair
+// vers le CDN, on envoie le payload HTTP d'upgrade BRUT (fourni par le .npvt), on lit la réponse 101,
+// puis on parle SSH directement sur la même connexion (PAS de trames WebSocket RFC6455 — c'est un
+// « faux WebSocket » qui sert seulement à passer les CDN et à être non facturé par l'opérateur).
+// Une session SSH est établie par-dessus, et un proxy SOCKS5 local est exposé pour sing-box.
 package sshwslib
 
 import (
-	"context"
+	"bufio"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
-	"github.com/coder/websocket"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -29,40 +29,40 @@ var (
 	mu       sync.Mutex
 	listener net.Listener
 	sshConn  ssh.Conn
-	wsCloser func()
+	rawConn  net.Conn
 )
+
+// bufConn : net.Conn dont les lectures passent d'abord par un bufio.Reader
+// (les octets lus au-delà des en-têtes 101 pendant la poignée de main ne sont pas perdus).
+type bufConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (b *bufConn) Read(p []byte) (int, error) { return b.r.Read(p) }
 
 // Start établit la session et lance le SOCKS local.
 //
-//	connectAddr : hôte TCP à joindre (bug host de l'opérateur, ou la distribution si pas de bug host)
-//	port        : port TCP (80 en clair, derrière CloudFront)
-//	hostHeader  : valeur de l'en-tête Host (la distribution CloudFront) — c'est lui qui route côté CDN
-//	path        : chemin WebSocket (ex. /ssh-ws)
-//	ua          : User-Agent à envoyer (vide => défaut)
-//	username/password : compte SSH (compte partagé illimité)
+//	connectAddr : hôte TCP à joindre (bug host non facturé, ou la distribution si pas de bug host)
+//	port        : port TCP (80 en clair derrière le CDN)
+//	payload     : requête d'upgrade brute ; [crlf] -> \r\n, [ua] -> userAgent. Doit contenir l'en-tête Host (la distribution).
+//	username/password : compte SSH (compte partagé)
 //	listen      : adresse du SOCKS local (ex. 127.0.0.1:7001)
-func Start(connectAddr string, port int, hostHeader, path, ua, username, password, listen string, p Protector) error {
+func Start(connectAddr string, port int, payload, username, password, listen string, p Protector) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if listener != nil {
 		return errors.New("ssh-ws déjà démarré")
 	}
-	if connectAddr == "" || hostHeader == "" || username == "" {
+	if connectAddr == "" || username == "" {
 		return errors.New("paramètres SSH-WS incomplets")
 	}
 	if port <= 0 {
 		port = 80
 	}
-	if path == "" {
-		path = "/ssh-ws"
-	}
-	if ua == "" {
-		ua = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
-	}
-	dialTarget := net.JoinHostPort(connectAddr, fmt.Sprintf("%d", port))
 
-	// Dialer protégé : chaque connexion sortante est exclue du VPN.
-	nd := &net.Dialer{Timeout: 20 * time.Second}
+	// Connexion TCP protégée (exclue du VPN).
+	nd := &net.Dialer{Timeout: 15 * time.Second}
 	if p != nil {
 		nd.Control = func(network, address string, c syscall.RawConn) error {
 			var perr error
@@ -76,56 +76,82 @@ func Start(connectAddr string, port int, hostHeader, path, ua, username, passwor
 			return perr
 		}
 	}
-
-	// WebSocket : on force la connexion TCP vers connectAddr (bug host), tout en envoyant Host = hostHeader.
-	httpClient := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) { return nd.DialContext(ctx, "tcp", dialTarget) },
-	}}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	url := "ws://" + hostHeader + path // le Host de la requête vient de l'URL = la distribution
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	defer cancel()
-	c, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
-		HTTPClient: httpClient,
-		HTTPHeader: http.Header{"User-Agent": {ua}},
-	})
+	conn, err := nd.Dial("tcp", net.JoinHostPort(connectAddr, fmt.Sprintf("%d", port)))
 	if err != nil {
-		return fmt.Errorf("WebSocket refusé : %v", err)
+		return fmt.Errorf("connexion au CDN impossible : %v", err)
 	}
-	c.SetReadLimit(-1)
-	netConn := websocket.NetConn(context.Background(), c, websocket.MessageBinary)
 
-	// SSH par-dessus le WebSocket.
+	// Poignée de main : envoyer le payload brut, lire la réponse jusqu'à 101.
+	ua := "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+	req := strings.ReplaceAll(payload, "[crlf]", "\r\n")
+	req = strings.ReplaceAll(req, "[cr]", "\r")
+	req = strings.ReplaceAll(req, "[lf]", "\n")
+	req = strings.ReplaceAll(req, "[ua]", ua)
+	if req == "" {
+		conn.Close()
+		return errors.New("payload WebSocket manquant")
+	}
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if _, err := conn.Write([]byte(req)); err != nil {
+		conn.Close()
+		return fmt.Errorf("envoi du payload : %v", err)
+	}
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil {
+		conn.Close()
+		return fmt.Errorf("pas de réponse du CDN : %v", err)
+	}
+	if !strings.Contains(statusLine, "101") {
+		conn.Close()
+		return fmt.Errorf("upgrade refusé : %s", strings.TrimSpace(statusLine))
+	}
+	// Consommer le reste des en-têtes jusqu'à la ligne vide.
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			conn.Close()
+			return fmt.Errorf("en-têtes incomplets : %v", err)
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+	}
+
+	// SSH par-dessus la connexion brute (les octets déjà bufférisés sont préservés par bufConn).
+	transport := &bufConn{Conn: conn, r: br}
 	cfg := &ssh.ClientConfig{
 		User:            username,
-		Auth:            []ssh.AuthMethod{ssh.Password(password)},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // le serveur est joint via le CDN ; la confiance repose sur le compte
-		Timeout:         20 * time.Second,
+		Auth:            []ssh.AuthMethod{ssh.Password(password), ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
+			a := make([]string, len(qs))
+			for i := range qs {
+				a[i] = password
+			}
+			return a, nil
+		})},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // joint via le CDN ; la confiance repose sur le compte
 	}
-	conn, chans, reqs, err := ssh.NewClientConn(netConn, hostHeader, cfg)
+	sc, chans, reqs, err := ssh.NewClientConn(transport, connectAddr, cfg)
 	if err != nil {
-		netConn.Close()
+		conn.Close()
 		return fmt.Errorf("SSH refusé : %v", err)
 	}
-	client := ssh.NewClient(conn, chans, reqs)
+	_ = conn.SetDeadline(time.Time{}) // plus de délai une fois la session établie
+	client := ssh.NewClient(sc, chans, reqs)
 
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		client.Close()
 		return fmt.Errorf("SOCKS local : %v", err)
 	}
-
 	listener = ln
-	sshConn = conn
-	wsCloser = func() { _ = c.Close(websocket.StatusNormalClosure, "") }
-
+	sshConn = sc
+	rawConn = conn
 	go serveSocks(ln, client)
 	return nil
 }
 
-// Stop ferme le SOCKS, le SSH et le WebSocket.
+// Stop ferme le SOCKS, le SSH et la connexion.
 func Stop() {
 	mu.Lock()
 	defer mu.Unlock()
@@ -137,8 +163,8 @@ func Stop() {
 		_ = sshConn.Close()
 		sshConn = nil
 	}
-	if wsCloser != nil {
-		wsCloser()
-		wsCloser = nil
+	if rawConn != nil {
+		_ = rawConn.Close()
+		rawConn = nil
 	}
 }

@@ -52,12 +52,14 @@ export function buildDnsttArgs({ server }: ConnectConfig) {
 
 /** Paramètres du client SSH-sur-WebSocket (mode Discret via CDN) : lancés par le module natif. */
 export function buildSshwsArgs({ server, credentials }: ConnectConfig) {
+  const host = server.params.front_host || server.host;             // en-tête Host = distribution CDN
+  const path = server.params.path || '/ssh-ws';
+  // Payload brut (comme le .npvt). À défaut, on en fabrique un minimal avec le Host = distribution.
+  const payload = server.params.payload || `GET ${path} HTTP/1.1[crlf]Host: ${host}[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf]User-Agent: [ua][crlf][crlf]`;
   return {
-    connectAddr: server.host,
+    connectAddr: server.host,                                       // TCP vers le bug host (ou la distribution)
     port: server.port || 80,
-    hostHeader: server.params.front_host || server.host,
-    path: server.params.path || '/ssh-ws',
-    ua: server.params.ua || '',
+    payload,
     username: credentials.name,
     password: credentials.password,
     listen: `127.0.0.1:${SSHWS_LOCAL_PORT}`,
