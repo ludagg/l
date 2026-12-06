@@ -40,7 +40,7 @@ class VpnBridgeModule : Module() {
     AsyncFunction("start") { configJson: String, dnsttJson: String? ->
       val ctx = appContext.reactContext ?: throw CodedException("NO_CONTEXT", "Pas de contexte", null)
       KryptonVpnService.listener = { status, up, down -> sendEvent(if (status != null) "onStatus" else "onStats",
-        if (status != null) mapOf("status" to status) else mapOf("up" to up, "down" to down)) }
+        if (status != null) mapOf("status" to status, "message" to (if (status == "error") (KryptonVpnService.lastError ?: "") else "")) else mapOf("up" to up, "down" to down)) }
       ctx.startForegroundService(Intent(ctx, KryptonVpnService::class.java)
         .setAction(KryptonVpnService.ACTION_START).putExtra("config", configJson).putExtra("dnstt", dnsttJson))
     }

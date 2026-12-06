@@ -25,7 +25,7 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
         val config = intent.getStringExtra("config") ?: return fail("config manquante")
         startInForeground()
         listener?.invoke("connecting", null, null)
-        Thread { runCatching { start(config, intent.getStringExtra("dnstt")) }.onFailure { Log.e(TAG, "start", it); fail(it.message ?: "erreur") } }.start()
+        Thread { runCatching { start(config, intent.getStringExtra("dnstt")) }.onFailure { Log.e(TAG, "start", it); fail("${it.javaClass.simpleName}: ${it.message ?: "erreur"}") } }.start()
       }
       ACTION_STOP -> Thread { stopEverything("disconnected") }.start()
     }

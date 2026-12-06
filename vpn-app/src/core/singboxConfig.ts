@@ -26,14 +26,15 @@ export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Se
         type: 'vless', tag: 'proxy', server: server.host, server_port: server.port, uuid: credentials.uuid, flow: 'xtls-rprx-vision',
         tls: { enabled: true, server_name: server.params.sni, utls: { enabled: true, fingerprint: 'chrome' }, reality: { enabled: true, public_key: server.params.public_key, short_id: server.params.short_id } },
       };
-  const rules: object[] = [{ protocol: 'dns', action: 'hijack-dns' }];
+  // « sniff » d'abord : sans lui, la règle « protocol: dns » ne reconnaît jamais les requêtes DNS du téléphone (plus aucune résolution).
+  const rules: object[] = [{ action: 'sniff' }, { protocol: 'dns', action: 'hijack-dns' }];
   if (s.blockQuic) rules.push({ network: 'udp', port: 443, action: 'reject' }); // force HTTP/2 sur TCP
   return {
     log: { level: 'warn' },
     // « bootstrap » (sans détour) résout le domaine du serveur VPN lui-même : sans lui, le serveur ne se joint qu'à travers lui-même
     // (impasse). « remote » sert au trafic de l'utilisateur, via le tunnel.
     dns: { servers: [{ type: 'udp', tag: 'bootstrap', server: bootstrapDns }, { type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' }], final: 'remote' },
-    inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30'], auto_route: true, strict_route: s.killSwitch, stack: 'system' }],
+    inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'], auto_route: true, strict_route: s.killSwitch, stack: 'system' }],
     outbounds: [outbound, { type: 'direct', tag: 'direct' }],
     route: { rules, final: 'proxy', auto_detect_interface: true, default_domain_resolver: 'bootstrap' },
   };

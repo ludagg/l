@@ -74,3 +74,9 @@ test('DNS : le domaine du serveur VPN est résolu hors tunnel (« bootstrap »),
   assert.equal(c.route.default_domain_resolver, 'bootstrap');                      // sinon : impasse (le serveur se résout à travers lui-même)
   assert.equal((buildSingboxConfig(ws, S) as any).dns.servers[0].server, '1.1.1.1');
 });
+test('TUN : DNS détecté (sniff avant hijack-dns) et IPv6 capturé (pas de fuite hors tunnel)', () => {
+  const c: any = buildSingboxConfig(fast, S);
+  const i = c.route.rules.findIndex((r: any) => r.action === 'sniff'), j = c.route.rules.findIndex((r: any) => r.action === 'hijack-dns');
+  assert.ok(i >= 0 && j > i);
+  assert.ok(c.inbounds[0].address.some((a: string) => a.includes(':')));
+});

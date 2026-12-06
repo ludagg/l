@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createEngine } from './engine';
+import { createEngine, engineMessages } from './engine';
 import { Api, ApiError, Identity } from './api';
 import { API_URL, APP_VERSION } from './config';
 import { getDeviceId, getSecret, saveSecret, secureGetJson, secureSetJson } from './device';
@@ -100,8 +100,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (s === 'connected') setDownHistory([]);
     });
     const b = engine.onStats((st) => { setStats(st); setDownHistory((h) => [...h.slice(-29), st.downBps]); });
-    return () => { a(); b(); };
-  }, [engine, log]);
+    const m = engineMessages.on((msg) => { log('error', `moteur : ${msg}`); notify(msg.slice(0, 140), 'error'); });
+    return () => { a(); b(); m(); };
+  }, [engine, log, notify]);
 
   // ----- réseau -----
   const guard = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
