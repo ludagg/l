@@ -32,5 +32,5 @@ export const orderServers = (all: Server[], cdnFirst: boolean): Server[] => {
 /** Profil d'opérateur choisi : remplace le SNI (hôte de camouflage) du mode Discret. Les autres modes ne changent pas. */
 export function applyOperator(server: Server, network: Network, operatorId: string): Server {
   const op = operatorId ? network.operators.find((o) => o.id === operatorId) : undefined;
-  return op && modeOf(server) === 'cdn' ? { ...server, params: { ...server.params, sni: op.sni } } : server;
+  return op && modeOf(server) === 'cdn' ? { ...server, params: { ...server.params, sni: op.sni, insecure: '1' } } : server;
 }

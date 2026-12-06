@@ -59,7 +59,7 @@ test('profil opérateur : remplace le SNI du mode Discret seulement', () => {
   const ws = { id: 'w', name: 'w', host: 'd.cloudfront.net', port: 443, protocol: 'vless-ws' as const, params: { sni: 'd.cloudfront.net', ws_host: 'o.example.com' } };
   const rl = { id: 'r', name: 'r', host: 'h', port: 443, protocol: 'vless-reality' as const, params: { sni: 'x.com' } };
   const o = applyOperator(ws, net, 'mtn');
-  assert.equal(o.params.sni, 'mtnplay.com'); assert.equal(o.params.ws_host, 'o.example.com'); assert.equal(o.host, 'd.cloudfront.net');
+  assert.equal(o.params.sni, 'mtnplay.com'); assert.equal(o.params.insecure, '1'); assert.equal(o.params.ws_host, 'o.example.com'); assert.equal(o.host, 'd.cloudfront.net');
   assert.equal(ws.params.sni, 'd.cloudfront.net');                       // l'original n'est pas modifié
   assert.equal(applyOperator(rl, net, 'mtn'), rl);                        // Rapide : inchangé
   assert.equal(applyOperator(ws, net, ''), ws); assert.equal(applyOperator(ws, net, 'inconnu'), ws);

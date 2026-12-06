@@ -17,7 +17,7 @@ export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Se
   const outbound = ws
     ? {
         type: 'vless', tag: 'proxy', server: server.host, server_port: server.port, uuid: credentials.uuid,
-        tls: { enabled: true, server_name: server.params.sni || server.host, utls: { enabled: true, fingerprint: 'chrome' } },
+        tls: { enabled: true, server_name: server.params.sni || server.host, ...(server.params.insecure === '1' ? { insecure: true } : {}), utls: { enabled: true, fingerprint: 'chrome' } },
         transport: { type: 'ws', path: server.params.path || '/ws', headers: { Host: server.params.ws_host || server.host } },
       }
     : dns
