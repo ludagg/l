@@ -29,17 +29,19 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
         startInForeground()
         listener?.invoke("connecting", null, null)
         val dnstt = intent.getStringExtra("dnstt")
+        val sshws = intent.getStringExtra("sshws")
         // Un seul démarrage/arrêt à la fois, dans l'ordre : sinon deux moteurs se disputent le cache (« initialize cache-file: timeout »).
-        worker.execute { runCatching { start(config, dnstt) }.onFailure { Log.e(TAG, "start", it); fail("${it.javaClass.simpleName}: ${it.message ?: "erreur"}") } }
+        worker.execute { runCatching { start(config, dnstt, sshws) }.onFailure { Log.e(TAG, "start", it); fail("${it.javaClass.simpleName}: ${it.message ?: "erreur"}") } }
       }
       ACTION_STOP -> worker.execute { stopEverything("disconnected") }
     }
     return START_NOT_STICKY
   }
 
-  private fun start(config: String, dnstt: String?) {
+  private fun start(config: String, dnstt: String?, sshws: String?) {
     closeEngine()   // instance précédente (nouvelle tentative, autre mode, reconnexion) : la fermer AVANT d'en ouvrir une autre
     if (dnstt != null) startDnstt(org.json.JSONObject(dnstt))
+    if (sshws != null) startSshws(org.json.JSONObject(sshws))
     // Résolveur de l'opérateur, lu AVANT l'ouverture du TUN : il sert à trouver l'adresse du serveur VPN (domaine du CDN).
     val cfg = config.replace("@@SYSTEM_DNS@@", runCatching { systemDns() }.getOrDefault("1.1.1.1"))
     setupLibbox()
@@ -57,6 +59,14 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
     if (resolver.isBlank()) resolver = systemDns() + ":53"   // résolveur de l'opérateur, lu AVANT l'ouverture du TUN
     io.nekohasekai.dnsttlib.Dnsttlib.start(c.getString("domain"), c.getString("pubkey"), resolver, c.getString("listen"),
       object : io.nekohasekai.dnsttlib.Protector { override fun protect(fd: Int) = this@KryptonVpnService.protect(fd) })
+  }
+
+  /** Mode Discret (CDN) : client SSH-sur-WebSocket local (127.0.0.1:7001) que sing-box utilise comme sortie SOCKS. */
+  private fun startSshws(c: org.json.JSONObject) {
+    io.nekohasekai.sshwslib.Sshwslib.start(
+      c.getString("connectAddr"), c.getLong("port"), c.getString("hostHeader"), c.getString("path"),
+      c.optString("ua"), c.getString("username"), c.getString("password"), c.getString("listen"),
+      object : io.nekohasekai.sshwslib.Protector { override fun protect(fd: Int) = this@KryptonVpnService.protect(fd) })
   }
 
   private fun systemDns(): String {
@@ -121,6 +131,7 @@ class KryptonVpnService : VpnService(), CommandServerHandler {
   @Synchronized private fun closeEngine() {
     runCatching { client?.disconnect() }; client = null
     runCatching { io.nekohasekai.dnsttlib.Dnsttlib.stop() }
+    runCatching { io.nekohasekai.sshwslib.Sshwslib.stop() }
     runCatching { server?.closeService() }
     runCatching { server?.close() }; server = null
   }

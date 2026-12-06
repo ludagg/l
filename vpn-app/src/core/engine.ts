@@ -1,6 +1,6 @@
 import { nativeEngineReady, takeCrashReport, VpnBridge, vpnBridgeEvents } from '../../modules/vpn-bridge';
 export { takeCrashReport };
-import { buildDnsttArgs, buildSingboxConfig, SYSTEM_DNS } from './singboxConfig';
+import { buildDnsttArgs, buildSingboxConfig, buildSshwsArgs, SYSTEM_DNS } from './singboxConfig';
 import { ConnectConfig, Settings, TrafficStats, VpnStatus } from './types';
 
 /**
@@ -75,7 +75,8 @@ export class NativeEngine implements VpnEngine {
     if (!(await VpnBridge!.prepare())) throw new Error('Autorisation VPN refusée');
     this.up = 0; this.down = 0;
     const dns = config.server.protocol === 'dnstt' ? JSON.stringify(buildDnsttArgs(config)) : null;
-    await VpnBridge!.start(JSON.stringify(buildSingboxConfig(config, settings, SYSTEM_DNS)), dns);
+    const sshws = config.server.protocol === 'ssh-ws' ? JSON.stringify(buildSshwsArgs(config)) : null;
+    await VpnBridge!.start(JSON.stringify(buildSingboxConfig(config, settings, SYSTEM_DNS)), dns, sshws);
   }
   async disconnect() { await VpnBridge!.stop(); }
   onStatus(cb: Listener<VpnStatus>) { return this.status.on(cb); }

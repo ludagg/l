@@ -3,7 +3,7 @@ import { requireOptionalNativeModule, EventEmitter } from 'expo-modules-core';
 interface Native {
   isReady(): boolean;
   prepare(): Promise<boolean>;
-  start(configJson: string, dnsttJson: string | null): Promise<void>;
+  start(configJson: string, dnsttJson: string | null, sshwsJson?: string | null): Promise<void>;
   stop(): Promise<void>;
   takeCrashReport?(): string;
 }

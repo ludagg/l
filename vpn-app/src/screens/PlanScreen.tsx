@@ -31,20 +31,21 @@ export default function PlanScreen() {
     const text = `${t('plan.wa')} ${o.name} (${o.price} ${o.currency === 'XAF' ? 'FCFA' : o.currency}).\nID: ${deviceId}\nRéf: ${o.id}`;
     Linking.openURL(`https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}`).catch(() => notify(t('plan.noWhatsapp'), 'error'));
   };
-  const perGb = (o: PlanOffer) => o.price / (o.bytes / 1024 ** 3);
-  const best = offers.length > 1 ? offers.reduce((a, b) => (perGb(b) < perGb(a) ? b : a)).id : null;
+  const perGb = (o: PlanOffer) => (o.bytes > 0 ? o.price / (o.bytes / 1024 ** 3) : Infinity);
+  const anyBytes = offers.some((o) => o.bytes > 0);
+  const best = anyBytes && offers.length > 1 ? offers.reduce((a, b) => (perGb(b) < perGb(a) ? b : a)).id : null;
 
   return (
     <Screen onRefresh={refreshAll}>
       <Title>{t('plan.title')}</Title>
 
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.xl }}>
-        <QuotaRing pct={plan.active ? pct : 0}>
-          <T v="title">{plan.active ? Math.round(pct * 100) : 0}<T v="caption" color={c.dim}>%</T></T>
+        <QuotaRing pct={plan.active ? (plan.unlimited ? 1 : pct) : 0}>
+          <T v="title">{plan.active ? (plan.unlimited ? '∞' : Math.round(pct * 100) + '%') : '0%'}</T>
         </QuotaRing>
         <View style={{ flex: 1 }}>
           <Dim>{t('plan.left')}</Dim>
-          <T v="display">{plan.active ? fmtBytes(left) : '—'}</T>
+          <T v="display">{!plan.active ? '—' : plan.unlimited ? t('home.unlimited') : fmtBytes(left)}</T>
           <Dim style={{ marginTop: 4 }}>
             {plan.active ? (daysLeft === null ? t('plan.noExpiry') : `${daysLeft} ${t('plan.daysLeft')} · ${new Date(plan.expiresAt!).toLocaleDateString(locale)}`) : t('plan.none')}
           </Dim>
@@ -85,7 +86,7 @@ export default function PlanScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><T v="heading">{o.name}</T>{o.id === best && <Chip label={t('plan.best')} tone="ok" />}</View>
-                  <Dim>{fmtBytes(o.bytes)} · {o.days} {t('plan.days')}{(o.max_devices ?? 1) > 1 ? ` · ${o.max_devices} ${t('devices.title').toLowerCase()}` : ''} · ≈ {Math.round(perGb(o))} {o.currency === 'XAF' ? 'FCFA' : o.currency} {t('plan.perGb')}</Dim>
+                  <Dim>{o.bytes > 0 ? fmtBytes(o.bytes) : t('home.unlimited')} · {o.days} {t('plan.days')}{(o.max_devices ?? 1) > 1 ? ` · ${o.max_devices} ${t('devices.title').toLowerCase()}` : ''}{o.bytes > 0 ? ` · ≈ ${Math.round(perGb(o))} ${o.currency === 'XAF' ? 'FCFA' : o.currency} ${t('plan.perGb')}` : ''}</Dim>
                 </View>
               </View>
               <Btn style={{ marginTop: space.md }} icon="chat" disabled={!whatsapp} label={`${t('plan.order')} · ${o.price} ${o.currency === 'XAF' ? 'FCFA' : o.currency}`} onPress={() => order(o)} />

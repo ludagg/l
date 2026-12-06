@@ -89,12 +89,14 @@ export default function HomeScreen() {
         <Pressable onPress={() => setTab('plan')} accessibilityRole="button" style={{ marginTop: space.md }}>
           <Card style={{ marginBottom: 0 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <T v="bodyStrong">{fmtBytes(left)} <T v="caption" color={c.dim}>{t('home.quotaLeft').toLowerCase()}</T></T>
+              <T v="bodyStrong">{plan.unlimited ? t('home.unlimited') : fmtBytes(left)} {!plan.unlimited && <T v="caption" color={c.dim}>{t('home.quotaLeft').toLowerCase()}</T>}</T>
               <Dim>{daysLeft === null ? t('home.noExpiry') : `${t('home.expiresIn')} ${daysLeft} ${t('home.days')}`}</Dim>
             </View>
+            {!plan.unlimited && (
             <View style={{ height: 6, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.1)', marginTop: space.md, overflow: 'hidden' }}>
               <View style={{ width: `${pct * 100}%`, height: 6, borderRadius: 6, backgroundColor: pct < 0.15 ? c.warn : c.cyan }} />
             </View>
+            )}
           </Card>
         </Pressable>
       )}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOperator, fallbackOrder, orderServers } from '../src/core/servers';
-import { buildDnsttArgs, buildSingboxConfig } from '../src/core/singboxConfig';
+import { buildDnsttArgs, buildSingboxConfig, buildSshwsArgs } from '../src/core/singboxConfig';
 import { ConnectConfig, Settings } from '../src/core/types';
 
 const S: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '', operator: '' };
@@ -82,4 +82,21 @@ test('TUN : DNS détecté (sniff avant hijack-dns) et IPv6 capturé (pas de fuit
   const i = c.route.rules.findIndex((r: any) => r.action === 'sniff'), j = c.route.rules.findIndex((r: any) => r.action === 'hijack-dns');
   assert.ok(i >= 0 && j > i);
   assert.ok(c.inbounds[0].address.some((a: string) => a.includes(':')));
+});
+
+test('Discret SSH-WS : sortie SOCKS locale + arguments + bug host opérateur', () => {
+  const srv = { id: 'discret', name: 'Discret', host: 'd1x.cloudfront.net', port: 80, protocol: 'ssh-ws' as const, params: { path: '/ssh-ws', front_host: 'd1x.cloudfront.net' } };
+  const cfg = { server: srv, credentials: { name: 'compte1', uuid: '', password: 'secret' } };
+  const sb: any = buildSingboxConfig(cfg, { killSwitch: false, autoReconnect: true, blockQuic: true, dnsFallback: true, apiUrl: '', operator: '' } as any, '1.1.1.1');
+  const out = sb.outbounds.find((o: any) => o.tag === 'proxy');
+  assert.equal(out.type, 'socks'); assert.equal(out.server, '127.0.0.1'); assert.equal(out.server_port, 7001);
+  const args = buildSshwsArgs(cfg);
+  assert.equal(args.connectAddr, 'd1x.cloudfront.net'); assert.equal(args.port, 80); assert.equal(args.hostHeader, 'd1x.cloudfront.net');
+  assert.equal(args.path, '/ssh-ws'); assert.equal(args.username, 'compte1'); assert.equal(args.password, 'secret'); assert.equal(args.listen, '127.0.0.1:7001');
+  // opérateur : on se connecte au bug host, l'en-tête Host reste la distribution
+  const net = { cdnFirst: false, frontHost: 'd1x.cloudfront.net', operators: [{ id: 'orange-cm', name: 'Orange CM', sni: 'm.batch.com' }] };
+  const o = applyOperator(srv, net, 'orange-cm');
+  assert.equal(o.host, 'm.batch.com'); assert.equal(o.params.front_host, 'd1x.cloudfront.net');
+  assert.equal(buildSshwsArgs({ server: o, credentials: cfg.credentials }).connectAddr, 'm.batch.com');
+  assert.equal(buildSshwsArgs({ server: o, credentials: cfg.credentials }).hostHeader, 'd1x.cloudfront.net');
 });

@@ -13,7 +13,7 @@ import { AccountDevices, ConnectConfig, LogEntry, Mode, Network, Plan, PlanOffer
 
 
 const DEFAULTS: Settings = { killSwitch: false, autoReconnect: true, blockQuic: false, dnsFallback: true, apiUrl: '', operator: '' };
-const NO_PLAN: Plan = { active: false, totalBytes: 0, usedBytes: 0, expiresAt: null };
+const NO_PLAN: Plan = { active: false, unlimited: false, totalBytes: 0, usedBytes: 0, expiresAt: null };
 const ZERO: TrafficStats = { upBps: 0, downBps: 0, upBytes: 0, downBytes: 0 };
 
 export interface ToastMsg { id: number; msg: string; kind: 'error' | 'success' | 'info' }

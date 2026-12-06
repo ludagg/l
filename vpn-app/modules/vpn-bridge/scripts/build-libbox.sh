@@ -16,5 +16,5 @@ mkdir -p ../android/libs
 gomobile bind -v -o ../android/libs/libbox.aar -target "$ABIS" -androidapi 24 \
   -javapkg=io.nekohasekai -libname=box -trimpath -buildvcs=false \
   -ldflags "-s -w -checklinkname=0" -tags "$TAGS" \
-  github.com/sagernet/sing-box/experimental/libbox krypton/dnsttlib
+  github.com/sagernet/sing-box/experimental/libbox krypton/dnsttlib krypton/sshwslib
 ls -la ../android/libs/libbox.aar

@@ -2,7 +2,7 @@ type Dict = Record<string, string>;
 
 const fr: Dict = {
   'a11y.connect': 'Activer le VPN', 'a11y.disconnect': 'Couper le VPN',
-  'home.since': 'Connecté depuis', 'home.change': 'Changer', 'home.expiresIn': 'Expire dans', 'home.days': 'j', 'home.noExpiry': 'Aucune échéance',
+  'home.since': 'Connecté depuis', 'home.change': 'Changer', 'home.expiresIn': 'Expire dans', 'home.days': 'j', 'home.unlimited': 'Illimité', 'home.noExpiry': 'Aucune échéance',
   'home.fast': 'Rapide', 'home.backup': 'Secours', 'home.tip': 'Mode Secours : lent, mais peut fonctionner même à 0 Mo.',
   'err.connect': 'Connexion impossible. Réessayez.', 'err.tunnelNoTraffic': 'Tunnel établi mais rien ne passe : détails dans Réglages > Avancé (journal).', 'net.offlineShort': 'Pas de réseau : impossible de joindre le serveur.',
   'plan.trialOk': 'Essai activé', 'plan.copied': 'Identifiant copié', 'plan.perGb': 'le Go', 'plan.best': 'Meilleur prix', 'plan.daysLeft': 'jour(s) restant(s)', 'plan.activateTitle': 'Vous avez un jeton ?',
@@ -45,7 +45,7 @@ const fr: Dict = {
 
 const en: Dict = {
   'a11y.connect': 'Turn VPN on', 'a11y.disconnect': 'Turn VPN off',
-  'home.since': 'Connected for', 'home.change': 'Change', 'home.expiresIn': 'Expires in', 'home.days': 'd', 'home.noExpiry': 'No expiry',
+  'home.since': 'Connected for', 'home.change': 'Change', 'home.expiresIn': 'Expires in', 'home.days': 'd', 'home.unlimited': 'Unlimited', 'home.noExpiry': 'No expiry',
   'home.fast': 'Fast', 'home.backup': 'Backup', 'home.tip': 'Backup mode: slow, but may work even at 0 MB.',
   'err.connect': 'Could not connect. Try again.', 'err.tunnelNoTraffic': 'Tunnel is up but no traffic gets through: see Settings > Advanced (log).', 'net.offlineShort': 'No network: cannot reach the server.',
   'plan.trialOk': 'Trial activated', 'plan.copied': 'ID copied', 'plan.perGb': 'per GB', 'plan.best': 'Best value', 'plan.daysLeft': 'day(s) left', 'plan.activateTitle': 'Have a token?',

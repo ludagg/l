@@ -1,5 +1,5 @@
 export type VpnStatus = 'disconnected' | 'connecting' | 'connected' | 'disconnecting' | 'error';
-export type Protocol = 'vless-reality' | 'vless-ws' | 'dnstt';
+export type Protocol = 'vless-reality' | 'vless-ws' | 'dnstt' | 'ssh-ws';
 /** Rapide = Reality direct ; Discret = WebSocket via CDN ; Secours = tunnel DNS. */
 export type Mode = 'fast' | 'cdn' | 'dns';
 
@@ -18,7 +18,7 @@ export interface Credentials { name: string; uuid: string; password: string }
 export interface ConnectConfig { server: Server; credentials: Credentials }
 
 export interface Plan {
-  active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null;
+  active: boolean; unlimited?: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null;
   /** Appareils rattachés / maximum, et rôle de cet appareil (absents d'un forfait mis en cache avant cette fonction). */
   devices?: { used: number; max: number }; role?: 'owner' | 'member';
 }

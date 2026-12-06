@@ -2,6 +2,8 @@ import { ConnectConfig, Settings } from './types';
 
 /** Port local où dnstt-client écoute (il relaie vers le SOCKS du serveur à travers le DNS). */
 export const DNSTT_LOCAL_PORT = 7000;
+/** Port local où le client SSH-sur-WebSocket expose son SOCKS (mode Discret, option CDN). */
+export const SSHWS_LOCAL_PORT = 7001;
 
 /**
  * Configuration sing-box côté client : interface TUN (tout le trafic du téléphone),
@@ -13,8 +15,11 @@ export const SYSTEM_DNS = '@@SYSTEM_DNS@@';
 
 export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Settings, bootstrapDns = '1.1.1.1') {
   const dns = server.protocol === 'dnstt';
+  const sshws = server.protocol === 'ssh-ws';
   const ws = server.protocol === 'vless-ws';
-  const outbound = ws
+  const outbound = sshws
+    ? { type: 'socks', tag: 'proxy', server: '127.0.0.1', server_port: SSHWS_LOCAL_PORT, version: '5' }
+    : ws
     ? {
         type: 'vless', tag: 'proxy', server: server.host, server_port: server.port, uuid: credentials.uuid,
         tls: { enabled: true, server_name: server.params.sni || server.host, ...(server.params.insecure === '1' ? { insecure: true } : {}), utls: { enabled: true, fingerprint: 'chrome' } },
@@ -43,4 +48,18 @@ export function buildSingboxConfig({ server, credentials }: ConnectConfig, s: Se
 /** Paramètres de dnstt-client (mode Secours) : binaire/bibliothèque Go lancé par le module natif. */
 export function buildDnsttArgs({ server }: ConnectConfig) {
   return { domain: server.params.domain, pubkey: server.params.public_key, resolver: server.params.resolver ?? '', listen: `127.0.0.1:${DNSTT_LOCAL_PORT}` };
+}
+
+/** Paramètres du client SSH-sur-WebSocket (mode Discret via CDN) : lancés par le module natif. */
+export function buildSshwsArgs({ server, credentials }: ConnectConfig) {
+  return {
+    connectAddr: server.host,
+    port: server.port || 80,
+    hostHeader: server.params.front_host || server.host,
+    path: server.params.path || '/ssh-ws',
+    ua: server.params.ua || '',
+    username: credentials.name,
+    password: credentials.password,
+    listen: `127.0.0.1:${SSHWS_LOCAL_PORT}`,
+  };
 }

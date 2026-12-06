@@ -11,7 +11,7 @@ export const FALLBACK_SERVERS: Server[] = [
 
 export const MODE_ICON: Record<Mode, 'bolt' | 'globe' | 'wifi'> = { fast: 'bolt', cdn: 'globe', dns: 'wifi' };
 
-export const modeOf = (s: Server): Mode => (s.protocol === 'dnstt' ? 'dns' : s.protocol === 'vless-ws' ? 'cdn' : 'fast');
+export const modeOf = (s: Server): Mode => (s.protocol === 'dnstt' ? 'dns' : s.protocol === 'vless-ws' || s.protocol === 'ssh-ws' ? 'cdn' : 'fast');
 
 /** Ordre d'essai quand la bascule automatique est active : du plus rapide au plus discret. */
 export function fallbackOrder(current: Server, all: Server[], auto: boolean, cdnFirst = false): Server[] {
@@ -33,9 +33,9 @@ export const orderServers = (all: Server[], cdnFirst: boolean): Server[] => {
 export function applyOperator(server: Server, network: Network, operatorId: string): Server {
   const op = operatorId ? network.operators.find((o) => o.id === operatorId) : undefined;
   if (!op || modeOf(server) !== 'cdn') return server;
-  // Avec une distribution CloudFront : connexion AU bug host (lui-même sur CloudFront, non facturé), SNI = bug host (certificat
-  // valide), Host = notre distribution, qui route vers le serveur.
+  // Bug host 0 Mo : on se connecte AU bug host de l'opérateur (non facturé), l'en-tête Host reste la distribution (front_host).
+  if (server.protocol === 'ssh-ws') return { ...server, host: op.sni, params: { ...server.params, front_host: server.params.front_host || network.frontHost || server.host } };
+  // Ancien mode vless-ws (TLS) : via CloudFront, on vise le bug host avec le Host = distribution.
   if (network.frontHost) return { ...server, host: op.sni, port: 443, params: { ...server.params, sni: op.sni, ws_host: network.frontHost } };
-  // Sans distribution : notre domaine avec le SNI de l'opérateur (le certificat ne peut pas correspondre).
   return { ...server, params: { ...server.params, sni: op.sni, insecure: '1' } };
 }

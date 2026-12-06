@@ -42,13 +42,13 @@ class VpnBridgeModule : Module() {
     }
 
     // configJson : configuration sing-box (voir src/core/singboxConfig.ts) ; dnsttJson : null en mode Rapide.
-    AsyncFunction("start") { configJson: String, dnsttJson: String? ->
+    AsyncFunction("start") { configJson: String, dnsttJson: String?, sshwsJson: String? ->
       val ctx = appContext.reactContext ?: throw CodedException("NO_CONTEXT", "Pas de contexte", null)
       KryptonVpnService.listener = { status, up, down -> sendEvent(if (status != null) "onStatus" else "onStats",
         if (status != null) mapOf("status" to status, "message" to (if (status == "error") (KryptonVpnService.lastError ?: "") else "")) else mapOf("up" to up, "down" to down)) }
       KryptonVpnService.logListener = { line -> sendEvent("onLog", mapOf("message" to line)) }
       ctx.startForegroundService(Intent(ctx, KryptonVpnService::class.java)
-        .setAction(KryptonVpnService.ACTION_START).putExtra("config", configJson).putExtra("dnstt", dnsttJson))
+        .setAction(KryptonVpnService.ACTION_START).putExtra("config", configJson).putExtra("dnstt", dnsttJson).putExtra("sshws", sshwsJson))
     }
 
     AsyncFunction("stop") {
