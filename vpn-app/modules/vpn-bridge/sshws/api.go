@@ -117,8 +117,22 @@ func Start(connectAddr string, port int, payload, username, password, listen str
 		return fmt.Errorf("pas de réponse du CDN : %v", err)
 	}
 	if !strings.Contains(statusLine, "101") {
+		// Lire les en-têtes pour récupérer Location (diagnostic : redirection HTTP->HTTPS = distribution mal réglée).
+		loc := ""
+		for {
+			line, e := br.ReadString('\n')
+			if e != nil || line == "\r\n" || line == "\n" {
+				break
+			}
+			if strings.HasPrefix(strings.ToLower(line), "location:") {
+				loc = strings.TrimSpace(line[len("location:"):])
+			}
+		}
 		conn.Close()
-		return fmt.Errorf("upgrade refusé : %s", strings.TrimSpace(statusLine))
+		if loc != "" {
+			return fmt.Errorf("upgrade refusé (%s) via %s:%d — redirection vers %s : la distribution CloudFront doit autoriser HTTP (port 80), pas rediriger vers HTTPS", strings.TrimSpace(statusLine), connectAddr, port, loc)
+		}
+		return fmt.Errorf("upgrade refusé (%s) via %s:%d", strings.TrimSpace(statusLine), connectAddr, port)
 	}
 	// Consommer le reste des en-têtes jusqu'à la ligne vide.
 	for {
