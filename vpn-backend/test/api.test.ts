@@ -343,18 +343,22 @@ test('réseau : profils par opérateur, serveur Discret, ordre de repli, sauvega
   assert.deepEqual((await a.call('GET', '/mobile/servers')).json().network, { cdnFirst: false, frontHost: '', operators: [] });
   assert.equal((await post('/admin/network', { operators: [{ name: 'Orange', sni: 'pas un domaine' }] })).statusCode, 400);
   assert.equal((await post('/admin/network', { operators: [{ name: 'Orange', sni: 'm.a.com' }, { name: 'orange', sni: 'm.b.com' }] })).statusCode, 400);
-  assert.equal((await post('/admin/network', { discret: { host: 'd1x.cloudfront.net', path: 'ws' } })).statusCode, 400);
   assert.equal((await post('/admin/network', { frontHost: 'pas valide!' })).statusCode, 400);
-  const ok = await post('/admin/network', { cdnFirst: true, frontHost: 'D1ABC.cloudfront.net', operators: [{ name: 'Orange CM', sni: 'M.Batch.com' }, { name: 'MTN', sni: 'mtnplay.com' }], discret: { host: 'd1x.cloudfront.net', ws_host: 'origin.example.com', path: '/ws' } });
+  const ok = await post('/admin/network', { cdnFirst: true, frontHost: 'D1ABC.cloudfront.net', operators: [{ name: 'Orange CM', sni: 'M.Batch.com' }, { name: 'MTN', sni: 'mtnplay.com' }] });
   assert.equal(ok.statusCode, 200, ok.body);
   const net = (await a.call('GET', '/mobile/servers')).json();
   assert.deepEqual(net.network, { cdnFirst: true, frontHost: 'd1abc.cloudfront.net', operators: [{ id: 'orange-cm', name: 'Orange CM', sni: 'm.batch.com' }, { id: 'mtn', name: 'MTN', sni: 'mtnplay.com' }] });
-  const ws = net.servers.find((s: any) => s.protocol === 'vless-ws');
-  assert.equal(ws.host, 'd1x.cloudfront.net'); assert.equal(ws.params.ws_host, 'origin.example.com'); assert.equal(ws.params.sni, 'd1x.cloudfront.net');
-  assert.equal((await post('/admin/network', { discret: { host: 'd2.cloudfront.net', port: 99999 } })).statusCode, 400);
-  await post('/admin/network', { cdnFirst: true, operators: [], discret: { host: 'd2.cloudfront.net', port: 8443 } });
-  assert.equal((await a.call('GET', '/mobile/servers')).json().servers.find((x: any) => x.protocol === 'vless-ws').port, 8443);   // met à jour sans dupliquer
-  assert.equal((await a.call('GET', '/mobile/servers')).json().servers.filter((s: any) => s.protocol === 'vless-ws').length, 1);
+  // Discret via .npvt collé : config SSH-WS extraite automatiquement
+  const npvt = 'NPVO1\n' + JSON.stringify({ configs: [{ name: 'Nexus', address: 'd1x.cloudfront.net', username: 'ludo', payload: 'GET /ssh-ws HTTP/1.1[crlf]Host: d1x.cloudfront.net[crlf]Upgrade: websocket[crlf][crlf]', sshConfig: { sshHost: 'd1x.cloudfront.net', sshPort: 80, sshUsername: 'moncompte', sshPassword: 'secret123', payload: 'GET /ssh-ws HTTP/1.1[crlf]Host: d1x.cloudfront.net[crlf]Upgrade: websocket[crlf][crlf]' } }] });
+  assert.equal((await post('/admin/discret/npvt', { npvt: 'pas du json' })).statusCode, 400);
+  const imp = await post('/admin/discret/npvt', { npvt });
+  assert.equal(imp.statusCode, 200, imp.body);
+  assert.equal(imp.json().discret.host, 'd1x.cloudfront.net'); assert.equal(imp.json().discret.username, 'moncompte');
+  assert.equal(imp.json().discret.path, '/ssh-ws'); assert.equal(imp.json().discret.hasPassword, true);
+  const sw = (await a.call('GET', '/mobile/servers')).json().servers.find((x: any) => x.protocol === 'ssh-ws');
+  assert.equal(sw.host, 'd1x.cloudfront.net'); assert.equal(sw.params.front_host, 'd1x.cloudfront.net'); assert.equal(sw.params.path, '/ssh-ws');
+  assert.equal(sw.params.password, undefined);   // le mot de passe n'est jamais listé dans /mobile/servers
+  assert.equal((await a.call('GET', '/mobile/servers')).json().servers.filter((s: any) => s.protocol === 'ssh-ws').length, 1);
   assert.ok((await app.inject({ method: 'GET', url: '/admin/audit', headers: admin })).json().entries.some((e: any) => e.action === 'network.update'));
   // la sauvegarde conserve le réseau
   await post('/admin/network', { cdnFirst: true, operators: [{ name: 'MTN', sni: 'mtnplay.com' }] });
@@ -362,4 +366,22 @@ test('réseau : profils par opérateur, serveur Discret, ordre de repli, sauvega
   await post('/admin/network', { cdnFirst: false, operators: [] });
   assert.equal((await post('/admin/restore', { confirm: 'RESTAURER', data })).statusCode, 200);
   assert.equal((await app.inject({ method: 'GET', url: '/admin/network', headers: admin })).json().operators[0].id, 'mtn');
+});
+
+test('Discret SSH-WS : forfait illimité par durée + identifiants partagés à la connexion', async () => {
+  const app = setup();
+  const adm1 = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: admin, payload });
+  // config Discret via .npvt
+  const npvt = JSON.stringify({ configs: [{ name: 'Nexus', address: 'd1x.cloudfront.net', sshConfig: { sshHost: 'd1x.cloudfront.net', sshPort: 80, sshUsername: 'compte1', sshPassword: 'motdepasse', payload: 'GET /ssh-ws HTTP/1.1[crlf]Host: d1x.cloudfront.net[crlf]Upgrade: websocket[crlf][crlf]' } }] });
+  assert.equal((await adm1('/admin/discret/npvt', { npvt })).statusCode, 200);
+  // forfait par durée (gb = 0 => illimité), jeton, activation
+  assert.equal((await adm1('/admin/plans', { id: 'duree7', name: '7 jours', gb: 0, days: 7, price: 1000 })).statusCode, 200);
+  const code = (await adm1('/admin/tokens', { gb: 0, days: 7 })).json().codes[0];
+  const a = await device(app, 'device-sshws001');
+  const plan = (await a.call('POST', '/provision/activatePlan', { token: code })).json();
+  assert.equal(plan.active, true); assert.equal(plan.unlimited, true);
+  // connexion : identifiants partagés du compte, pas de creds par appareil
+  const c = (await a.call('POST', '/mobile/connect', { serverId: 'discret' })).json();
+  assert.equal(c.server.protocol, 'ssh-ws');
+  assert.equal(c.credentials.name, 'compte1'); assert.equal(c.credentials.password, 'motdepasse');
 });

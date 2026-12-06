@@ -81,7 +81,7 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 </main>
 
 <div class="sheet" id="shTok"><div><h2>Nouveau jeton</h2><p class="sub">À envoyer au client par WhatsApp.</p>
-<div class="grid2"><label>Quantité<input id="n" type="number" value="1" min="1" max="500"></label><label>Données (Go)<input id="gb" type="number" value="10" min="0.1" step="0.1"></label>
+<div class="grid2"><label>Quantité<input id="n" type="number" value="1" min="1" max="500"></label><label>Données (Go, 0 = illimité)<input id="gb" type="number" value="0" min="0" step="0.1"></label>
 <label>Durée (jours)<input id="days" type="number" value="30" min="1"></label><label>Appareils<input id="dev" type="number" value="1" min="1" max="10"></label></div>
 <input id="note" placeholder="Note (client, revendeur…)"><div class="msg" id="tmsg"></div><pre id="codes" hidden></pre>
 <div class="actions"><button class="btn main" id="mint">Générer</button><button class="btn" id="cpCodes" hidden>Copier</button><button class="btn" data-close>Fermer</button></div></div></div>
@@ -98,19 +98,25 @@ input,select,textarea{width:100%;min-height:48px;padding:0 14px;border-radius:14
 <div id="tab-plans" hidden><div id="plist"></div>
 <h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Ajouter / modifier un forfait</h3>
 <div class="grid2"><label>Identifiant<input id="pid" placeholder="p10"></label><label>Nom<input id="pname" placeholder="10 Go"></label>
-<label>Données (Go)<input id="pgb" type="number" min="0.1" step="0.1" value="10"></label><label>Durée (jours)<input id="pdays" type="number" min="1" value="30"></label>
+<label>Données (Go, 0 = illimité)<input id="pgb" type="number" min="0" step="0.1" value="0"></label><label>Durée (jours)<input id="pdays" type="number" min="1" value="30"></label>
 <label>Prix (FCFA)<input id="pprice" type="number" min="0" value="1000"></label><label>Appareils<input id="pdev" type="number" min="1" max="10" value="1"></label></div>
 <label style="display:flex;gap:8px;align-items:center"><input id="pact" type="checkbox" checked style="width:auto;min-height:0">Proposé à la vente</label>
 <div class="msg" id="pmsg"></div><div class="actions"><button class="btn main" id="psave">Enregistrer</button></div></div>
 
-<div id="tab-network" hidden><p class="sub">Mode Discret (CloudFront) et hôtes de camouflage par opérateur. Appliqué aux appareils à leur prochaine synchronisation, sans nouvelle version de l'app.</p>
-<label>Distribution CloudFront (adresse de connexion)<input id="nhost" placeholder="d1xxxx.cloudfront.net" autocapitalize="none"></label>
-<label>Domaine d'origine (en-tête Host WebSocket)<input id="nws" placeholder="origine.exemple.com" autocapitalize="none"></label>
-<label>Port<input id="nport" type="number" min="1" max="65535" placeholder="443"></label>
-<div class="grid2"><label>SNI par défaut<input id="nsni" placeholder="(= distribution)" autocapitalize="none"></label><label>Chemin WebSocket<input id="npath" placeholder="/ws" autocapitalize="none"></label></div>
+<div id="tab-network" hidden><p class="sub">Mode Discret (SSH-WS via CloudFront) et bug hosts par opérateur. Appliqué aux apps à leur prochaine synchronisation, sans nouvelle version.</p>
+<h3 style="color:var(--dim);font-weight:500;margin:4px 0 4px">Config Discret — coller le .npvt</h3>
+<div class="sub" id="ncur">Aucune config Discret pour l'instant.</div>
+<textarea id="nnpvt" rows="4" placeholder="Collez ici tout le contenu du fichier .npvt (hôte, port, chemin, payload et compte sont remplis automatiquement)" style="width:100%;font-family:monospace;font-size:12px"></textarea>
+<div class="msg" id="nimsg"></div><div class="actions"><button class="btn main" id="nimport">Importer le .npvt</button></div>
+<details style="margin:6px 0"><summary class="sub" style="cursor:pointer">Modifier à la main</summary>
+<label>Hôte de connexion par défaut (distribution)<input id="nhost" placeholder="d1xxxx.cloudfront.net" autocapitalize="none"></label>
+<div class="grid2"><label>Port<input id="nport" type="number" min="1" max="65535" placeholder="80"></label><label>Chemin WebSocket<input id="npath" placeholder="/ssh-ws" autocapitalize="none"></label></div>
+<div class="grid2"><label>Compte (utilisateur)<input id="nuser" placeholder="utilisateur" autocapitalize="none"></label><label>Mot de passe<input id="npass" type="password" placeholder="(inchangé si vide)" autocapitalize="none"></label></label></div>
+<label>Payload WebSocket<textarea id="npayload" rows="3" placeholder="GET /ssh-ws HTTP/1.1[crlf]Host: ...[crlf]Upgrade: websocket[crlf][crlf]" style="width:100%;font-family:monospace;font-size:12px"></textarea></label>
+<div class="msg" id="ndmsg"></div><div class="actions"><button class="btn" id="ndsave">Enregistrer la config Discret</button></div></details>
 <h3 style="color:var(--dim);font-weight:500;margin:14px 0 4px">Bug hosts (0 Mo)</h3>
-<label>Distribution CloudFront (Host WS)</label><input id="nfront" placeholder="d1x68zdhn1vim1.cloudfront.net">
-<div class="sub">L'app se connecte au bug host de l'opérateur (non facturé) et met cette distribution dans l'en-tête Host. Vide : passage par le domaine Discret.</div>
+<label>Distribution CloudFront (en-tête Host WebSocket)</label><input id="nfront" placeholder="d1x68zdhn1vim1.cloudfront.net">
+<div class="sub">À 0 Mo, l'app se connecte au bug host de l'opérateur (non facturé) et met cette distribution dans l'en-tête Host. Vide : connexion à l'hôte Discret ci-dessus.</div>
 <div id="nops"></div>
 <div class="actions"><button class="btn" id="nadd">+ Ajouter un opérateur</button></div>
 <label style="display:flex;gap:8px;align-items:center"><input id="nfirst" type="checkbox" style="width:auto;min-height:0">Discret en premier (choix par défaut et ordre de repli)</label>
@@ -233,7 +239,7 @@ async function dact(p,body,ok){try{await api(p,{method:'POST',body:JSON.stringif
 /* forfaits */
 async function loadPlansTab(){
   try{const r=await api('plans');const L=$('plist');L.textContent='';
-    r.plans.forEach(p=>{const row=el('div','row');const l=el('div');l.appendChild(el('b','',p.name));l.appendChild(el('small','',p.id+' · '+bytes(p.bytes)+' · '+p.days+' j · '+money(p.price)+' · '+p.max_devices+' appareil(s)'));row.appendChild(l);
+    r.plans.forEach(p=>{const row=el('div','row');const l=el('div');l.appendChild(el('b','',p.name));l.appendChild(el('small','',p.id+' · '+(p.bytes>0&&p.bytes<1e15?bytes(p.bytes):'Illimité')+' · '+p.days+' j · '+money(p.price)+' · '+p.max_devices+' appareil(s)'));row.appendChild(l);
       row.appendChild(el('span','chip'+(p.active?'':' warn'),p.active?'en vente':'masqué'));
       const b=el('button','mini','Modifier');b.onclick=()=>{$('pid').value=p.id;$('pname').value=p.name;$('pgb').value=Math.round(p.bytes/1073741824*100)/100;$('pdays').value=p.days;$('pprice').value=p.price;$('pdev').value=p.max_devices;$('pact').checked=!!p.active};row.appendChild(b);L.appendChild(row)});
     if(!r.plans.length)L.appendChild(el('div','sub','Aucun forfait.'))}catch(e){flash('pmsg',false,e.message)}}
@@ -248,11 +254,19 @@ function drawOps(){const L=$('nops');L.textContent='';
     const w=el('div');w.style.display='flex';w.style.gap='6px';w.style.alignItems='center';b.style.flex='1';w.appendChild(b);const x=el('button','mini err','×');x.onclick=()=>{nops.splice(i,1);drawOps()};w.appendChild(x);r.appendChild(a);r.appendChild(w);L.appendChild(r)})}
 async function loadNetwork(){
   try{const r=await api('network');nops=r.operators.map(o=>({name:o.name,sni:o.sni}));$('nfront').value=r.frontHost||'';$('nfirst').checked=!!r.cdnFirst;
-    const d=r.discret||{params:{}};$('nhost').value=d.host||'';$('nport').value=d.port||'';$('nws').value=d.params.ws_host||'';$('nsni').value=d.params.sni||'';$('npath').value=d.params.path||'/ws';drawOps()}catch(e){flash('nmsg',false,e.message)}}
+    const d=r.discret;
+    if(d){$('ncur').textContent='Actif : '+d.host+':'+d.port+' · chemin '+d.path+' · compte '+(d.username||'?')+' · mot de passe '+(d.hasPassword?'défini':'MANQUANT');$('ncur').style.color=d.hasPassword?'':'var(--err)';
+      $('nhost').value=d.host||'';$('nport').value=d.port||'';$('npath').value=d.path||'/ssh-ws';$('nuser').value=d.username||'';$('npayload').value=d.payload||'';$('npass').value='';}
+    else{$('ncur').textContent='Aucune config Discret pour l\'instant. Collez un .npvt ci-dessous.';}
+    drawOps()}catch(e){flash('nmsg',false,e.message)}}
+async function loadNetworkQuiet(){try{await loadNetwork()}catch(e){}}
 $('nadd').onclick=()=>{nops.push({name:'',sni:''});drawOps()};
 $('nsave').onclick=async()=>{try{const body={cdnFirst:$('nfirst').checked,frontHost:$('nfront').value.trim(),operators:nops};
-    if($('nhost').value.trim())body.discret={host:$('nhost').value,port:$('nport').value,ws_host:$('nws').value,sni:$('nsni').value,path:$('npath').value};
-    await api('network',{method:'POST',body:JSON.stringify(body)});flash('nmsg',true,'Configuration enregistrée');loadNetwork()}catch(e){flash('nmsg',false,e.message)}};
+    await api('network',{method:'POST',body:JSON.stringify(body)});flash('nmsg',true,'Bug hosts enregistrés');loadNetwork()}catch(e){flash('nmsg',false,e.message)}};
+$('nimport').onclick=async()=>{try{const npvt=$('nnpvt').value;if(!npvt.trim()){flash('nimsg',false,'Collez d\'abord le contenu du .npvt');return}
+    await api('discret/npvt',{method:'POST',body:JSON.stringify({npvt})});$('nnpvt').value='';flash('nimsg',true,'Config Discret importée');loadNetwork()}catch(e){flash('nimsg',false,e.message)}};
+$('ndsave').onclick=async()=>{try{const body={host:$('nhost').value,port:$('nport').value,path:$('npath').value,username:$('nuser').value,password:$('npass').value,payload:$('npayload').value,frontHost:$('nfront').value.trim()};
+    await api('discret',{method:'POST',body:JSON.stringify(body)});flash('ndmsg',true,'Config Discret enregistrée');loadNetwork()}catch(e){flash('ndmsg',false,e.message)}};
 
 /* revendeurs */
 async function loadResellers(){

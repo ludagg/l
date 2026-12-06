@@ -2,16 +2,18 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
 const GB = 1024 ** 3;
+/** Forfaits par durée : octets « illimités » (au-dessus de tout usage réel, sous MAX_SAFE_INTEGER). Seule l'échéance compte. */
+export const UNLIMITED = 1e15;
 const DAY = 86_400_000;
 // Alphabet sans caractères ambigus (0/O, 1/I/L)
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export interface Plan {
-  active: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null;
+  active: boolean; unlimited: boolean; totalBytes: number; usedBytes: number; expiresAt: string | null;
   /** Appareils rattachés au forfait (propriétaire inclus) / maximum autorisé ; rôle de CET appareil. */
   devices: { used: number; max: number }; role: 'owner' | 'member';
 }
-export interface ServerRow { id: string; name: string; protocol: 'vless-reality' | 'vless-ws' | 'dnstt'; host: string; port: number; params: Record<string, string>; weight: number; active: number }
+export interface ServerRow { id: string; name: string; protocol: 'vless-reality' | 'vless-ws' | 'dnstt' | 'ssh-ws'; host: string; port: number; params: Record<string, string>; weight: number; active: number }
 export interface PlanOffer { id: string; name: string; bytes: number; days: number; price: number; currency: string; max_devices: number }
 
 export class HttpError extends Error {
@@ -95,6 +97,7 @@ export class Service {
     const d = this.account(dev);
     return {
       active: this.isLive(d) && !d.blocked,
+      unlimited: d.total_bytes >= UNLIMITED,
       totalBytes: d.total_bytes,
       usedBytes: Math.min(d.used_bytes, d.total_bytes),
       expiresAt: d.expires_at ? new Date(d.expires_at).toISOString() : null,
@@ -109,8 +112,8 @@ export class Service {
     if (dev.owner_id) throw new HttpError(409, 'Cet appareil est rattaché au forfait d\'un autre appareil : quittez-le d\'abord');
     const now = this.now();
     const alive = this.isLive(dev);
-    // Forfait encore actif : on cumule. Sinon on repart de zéro.
-    const total = (alive ? dev.total_bytes - dev.used_bytes : 0) + bytes;
+    // bytes <= 0 : forfait par durée (illimité). Sinon forfait en octets, cumulé s'il est encore actif.
+    const total = bytes <= 0 ? UNLIMITED : (alive ? dev.total_bytes - dev.used_bytes : 0) + bytes;
     const expires = (alive ? dev.expires_at! : now) + durationMs;
     const max = Math.max(dev.max_devices, Math.min(maxDevices, MAX_DEVICES_LIMIT));
     this.db.prepare('UPDATE devices SET total_bytes=?, used_bytes=0, expires_at=?, max_devices=? WHERE id=?').run(total, expires, max, dev.id);
@@ -243,7 +246,7 @@ export class Service {
     return rows.map((r) => this.mapServer(r));
   }
   upsertServer(s: { id: string; name: string; protocol: string; host: string; port: number; params?: Record<string, string>; weight?: number; active?: boolean }) {
-    if (!['vless-reality', 'vless-ws', 'dnstt'].includes(s.protocol)) throw new HttpError(400, 'protocole invalide');
+    if (!['vless-reality', 'vless-ws', 'dnstt', 'ssh-ws'].includes(s.protocol)) throw new HttpError(400, 'protocole invalide');
     this.db.prepare(`INSERT INTO servers (id,name,protocol,host,port,params,weight,active) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, protocol=excluded.protocol, host=excluded.host, port=excluded.port, params=excluded.params, weight=excluded.weight, active=excluded.active`)
       .run(s.id, s.name, s.protocol, s.host, s.port, JSON.stringify(s.params ?? {}), s.weight ?? 1, s.active === false ? 0 : 1);
@@ -256,6 +259,11 @@ export class Service {
     if (!this.toPlan(dev).active) throw new HttpError(402, 'Aucun forfait actif');
     const server = this.listServers().find((s) => s.id === serverId);
     if (!server) throw new HttpError(404, 'Serveur introuvable');
+    if (server.protocol === 'ssh-ws') {
+      const creds = this.discretCreds();
+      if (!creds) throw new HttpError(503, 'Config Discret non définie : collez le .npvt dans la console (onglet Réseau).');
+      return { server, credentials: { name: creds.username, uuid: '', password: creds.password } };
+    }
     let c = this.db.prepare('SELECT name, uuid, password FROM device_creds WHERE device_id=?').get(deviceId) as { name: string; uuid: string; password: string } | undefined;
     if (!c) {
       c = { name: 'd' + randomBytes(5).toString('hex'), uuid: randomUUID(), password: randomBytes(18).toString('base64url') };
@@ -461,6 +469,66 @@ export class Service {
     const cur = this.getDiscret();
     this.upsertServer({ id: cur?.id ?? 'discret', name: typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 40) : cur?.name ?? 'Discret (CDN)', protocol: 'vless-ws', host: h, port: port ?? cur?.port ?? 443,
       params: { sni, ws_host: wsHost, path }, weight: cur?.weight ?? 1, active: cur ? !!cur.active : true });
+  }
+
+  // ---------- Discret : SSH-sur-WebSocket via CDN (compte partagé, config collée depuis un .npvt) ----------
+
+  /** Analyse un fichier .npvt (NapsternetV / format NPVOx) collé : en extrait l'hôte CDN, le port, le chemin, le payload et le compte. */
+  static parseNpvt(text: string): { host: string; port: number; path: string; payload: string; frontHost: string; username: string; password: string; name: string } {
+    if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'Collez le contenu du fichier .npvt');
+    const brace = text.indexOf('{');                         // ignorer l'en-tête éventuel (ex. « NPVO1 » en 1re ligne)
+    let data: any;
+    try { data = JSON.parse(brace >= 0 ? text.slice(brace) : text); } catch { throw new HttpError(400, 'Fichier .npvt illisible (JSON invalide)'); }
+    const c = Array.isArray(data?.configs) ? data.configs[0] : data;
+    if (!c || typeof c !== 'object') throw new HttpError(400, 'Aucun profil trouvé dans le .npvt');
+    const ssh = (c.sshConfig && typeof c.sshConfig === 'object') ? c.sshConfig : c;
+    const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const host = str(ssh.sshHost) || str(c.address);
+    const username = str(ssh.sshUsername) || str(c.username);
+    const password = str(ssh.sshPassword) || str(c.password);
+    const payload = str(ssh.payload) || str(c.payload);
+    const portRaw = ssh.sshPort ?? c.port ?? 80;
+    const port = Number(portRaw);
+    if (!host || !username || !password) throw new HttpError(400, 'Profil incomplet : hôte, utilisateur et mot de passe requis');
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new HttpError(400, 'Port invalide dans le .npvt');
+    // chemin et Host (en-tête WebSocket) lus dans le payload, sinon valeurs par défaut.
+    const norm = payload.replace(/\[crlf\]/gi, '\n');
+    const mPath = norm.match(/^\s*(?:GET|POST|CONNECT|PUT)\s+(\S+)\s+HTTP/im);
+    const path = mPath ? mPath[1] : '/ssh-ws';
+    const mHost = norm.match(/\bHost:\s*([^\s\[\]]+)/im);
+    const frontHost = (mHost ? mHost[1] : host).toLowerCase();
+    const name = str(c.name) || str(ssh.remarks) || 'Discret (CDN)';
+    return { host: host.toLowerCase(), port, path, payload, frontHost, username, password, name };
+  }
+
+  /** Enregistre la config Discret SSH-WS : partie publique dans le serveur « discret », identifiants partagés dans meta. */
+  setDiscretSsh(cfg: { host: string; port: number; path: string; payload: string; frontHost: string; username: string; password: string; name: string }) {
+    const host = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
+    if (![cfg.host, cfg.frontHost].every((x) => host.test(x))) throw new HttpError(400, 'domaine invalide');
+    if (!/^\/[A-Za-z0-9._~\/-]{0,100}$/.test(cfg.path)) throw new HttpError(400, 'chemin invalide (ex. /ssh-ws)');
+    if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) throw new HttpError(400, 'port invalide');
+    if (!cfg.username || !cfg.password) throw new HttpError(400, 'identifiants requis');
+    const cur = this.listServers(true).find((x) => x.id === 'discret' || x.protocol === 'ssh-ws' || x.protocol === 'vless-ws');
+    this.upsertServer({ id: cur?.id ?? 'discret', name: cfg.name.slice(0, 40), protocol: 'ssh-ws', host: cfg.host, port: cfg.port,
+      params: { path: cfg.path, payload: cfg.payload, front_host: cfg.frontHost }, weight: cur?.weight ?? 1, active: cur ? !!cur.active : true });
+    this.db.prepare("INSERT INTO meta (k,v) VALUES ('discret_creds',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")
+      .run(JSON.stringify({ username: cfg.username, password: cfg.password }));
+    const net = this.getNetwork();                           // le Host WebSocket (distribution) est la source unique côté réseau
+    this.setNetwork({ cdnFirst: net.cdnFirst, frontHost: cfg.frontHost, operators: net.operators });
+  }
+
+  private discretCreds(): { username: string; password: string } | null {
+    const raw = (this.db.prepare("SELECT v FROM meta WHERE k='discret_creds'").get() as { v: string } | undefined)?.v;
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  /** Vue admin de la config Discret (mot de passe masqué). */
+  getDiscretSsh() {
+    const srv = this.listServers(true).find((s) => s.protocol === 'ssh-ws');
+    const creds = this.discretCreds();
+    if (!srv) return null;
+    return { host: srv.host, port: srv.port, path: srv.params.path ?? '/ssh-ws', payload: srv.params.payload ?? '', frontHost: srv.params.front_host ?? srv.host,
+      username: creds?.username ?? '', hasPassword: !!creds?.password, active: !!srv.active, name: srv.name };
   }
 
   // ---------- sauvegarde / restauration (JSON) ----------

@@ -194,10 +194,10 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
     admin.post('/tokens', async (req) => {
       const { count = 1, gb, days, note, devices = 1 } = (req.body ?? {}) as { count?: number; gb?: number; days?: number; note?: string; devices?: number };
       if (!Number.isInteger(count) || count < 1 || count > 500) throw new HttpError(400, 'count: 1 à 500');
-      if (typeof gb !== 'number' || gb <= 0 || gb > 10_000) throw new HttpError(400, 'gb invalide');
+      if (typeof gb !== 'number' || gb < 0 || gb > 10_000) throw new HttpError(400, 'gb invalide (0 = illimité)');
       if (!Number.isInteger(days) || days! < 1 || days! > 3650) throw new HttpError(400, 'days: 1 à 3650');
       const codes = svc.createTokens(count, gb, days!, typeof note === 'string' ? note.slice(0, 200) : undefined, undefined, devices);
-      svc.audit('admin', 'tokens.create', undefined, `${count} × ${gb} Go · ${days} j · ${devices} appareil(s)${typeof note === 'string' && note ? ' · ' + note.slice(0, 60) : ''}`);
+      svc.audit('admin', 'tokens.create', undefined, `${count} × ${gb > 0 ? gb + ' Go' : 'illimité'} · ${days} j · ${devices} appareil(s)${typeof note === 'string' && note ? ' · ' + note.slice(0, 60) : ''}`);
       return { codes };
     });
     admin.get('/tokens', async (req) => ({ tokens: svc.listTokens({ status: (req.query as { status?: string }).status || undefined }) }));
@@ -246,19 +246,39 @@ export function buildServer(db: DatabaseSync, cfg: Config, now: () => number = D
       svc.upsertServer(s); svc.audit('admin', 'server.upsert', s.id, `${s.protocol} ${s.host}:${s.port}`); return { ok: true };
     });
     admin.delete('/servers/:id', async (req) => { if (!svc.deleteServer((req.params as any).id)) throw new HttpError(404, 'Introuvable'); svc.audit('admin', 'server.delete', (req.params as any).id); return { ok: true }; });
-    admin.get('/network', async () => ({ ...svc.getNetwork(), discret: svc.getDiscret() }));
+    admin.get('/network', async () => ({ ...svc.getNetwork(), discret: svc.getDiscretSsh() }));
+    // Coller un fichier .npvt : l'hôte CDN, le port, le chemin, le payload et le compte partagé sont remplis automatiquement.
+    admin.post('/discret/npvt', async (req) => {
+      const text = ((req.body ?? {}) as { npvt?: unknown }).npvt;
+      const cfg = Service.parseNpvt(typeof text === 'string' ? text : '');
+      svc.setDiscretSsh(cfg);
+      svc.audit('admin', 'discret.npvt', cfg.host, `compte ${cfg.username} · ${cfg.frontHost}`);
+      return { ok: true, discret: svc.getDiscretSsh() };
+    });
+    // Modifier/compléter la config Discret à la main (sans .npvt).
+    admin.post('/discret', async (req) => {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const cur = svc.getDiscretSsh();
+      const str = (v: unknown, d: string) => (typeof v === 'string' && v.trim() ? v.trim() : d);
+      svc.setDiscretSsh({
+        host: str(b.host, cur?.host ?? ''), port: Number(b.port ?? cur?.port ?? 80), path: str(b.path, cur?.path ?? '/ssh-ws'),
+        payload: typeof b.payload === 'string' ? b.payload : (cur?.payload ?? ''), frontHost: str(b.frontHost, cur?.frontHost ?? ''),
+        username: str(b.username, cur?.username ?? ''), password: str(b.password, ''), name: str(b.name, cur?.name ?? 'Discret (CDN)'),
+      });
+      svc.audit('admin', 'discret.update');
+      return { ok: true, discret: svc.getDiscretSsh() };
+    });
     admin.post('/network', async (req) => {
       const b = (req.body ?? {}) as { cdnFirst?: unknown; operators?: unknown; discret?: any };
       const n = svc.setNetwork(b);
-      if (b.discret) svc.setDiscret(b.discret);
-      svc.audit('admin', 'network.update', undefined, `${n.operators.length} opérateur(s) · Discret en premier : ${n.cdnFirst ? 'oui' : 'non'}${b.discret ? ' · serveur Discret modifié' : ''}`);
+      svc.audit('admin', 'network.update', undefined, `${n.operators.length} opérateur(s) · Discret en premier : ${n.cdnFirst ? 'oui' : 'non'}`);
       return { ok: true, ...n };
     });
     admin.get('/plans', async () => ({ plans: svc.listPlans(true) }));
     admin.post('/plans', async (req) => {
       const p = (req.body ?? {}) as any;
-      if (typeof p.id !== 'string' || typeof p.name !== 'string' || !(p.gb > 0) || !Number.isInteger(p.days) || p.days < 1 || !Number.isInteger(p.price) || p.price < 0) throw new HttpError(400, 'forfait invalide');
-      svc.upsertPlan({ ...p, maxDevices: p.devices ?? p.maxDevices }); svc.audit('admin', 'plan.upsert', p.id, `${p.gb} Go · ${p.days} j · ${p.price}${p.active === false ? ' · désactivé' : ''}`); return { ok: true };
+      if (typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.gb !== 'number' || p.gb < 0 || !Number.isInteger(p.days) || p.days < 1 || !Number.isInteger(p.price) || p.price < 0) throw new HttpError(400, 'forfait invalide');
+      svc.upsertPlan({ ...p, maxDevices: p.devices ?? p.maxDevices }); svc.audit('admin', 'plan.upsert', p.id, `${p.gb > 0 ? p.gb + ' Go' : 'illimité'} · ${p.days} j · ${p.price}${p.active === false ? ' · désactivé' : ''}`); return { ok: true };
     });
     admin.post('/resellers', async (req) => {
       const { name } = (req.body ?? {}) as { name?: string };
