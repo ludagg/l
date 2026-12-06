@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFonts, PlusJakartaSans_400Regular, PlusJakartaSans_600SemiBold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans';
@@ -39,9 +39,9 @@ function Header() {
 }
 
 function Shell() {
-  const { tab, setTab, ready, onboarded } = useApp();
+  const { tab, setTab, ready, boot, onboarded } = useApp();
   const insets = useSafeAreaInsets();
-  if (!ready) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
+  if (!ready) return <View style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center', padding: space.xl }}><Text style={{ color: c.dim, textAlign: 'center' }}>{boot}</Text></View>;
   if (!onboarded) return <OnboardingScreen />;
   const Active = TABS.find((x) => x.key === tab)!.C;
   return (
@@ -58,8 +58,27 @@ function Shell() {
   );
 }
 
+/** Si l'écran plante au rendu, on affiche l'erreur (capture d'écran possible) au lieu d'un écran vide. */
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bg, justifyContent: 'center', padding: space.xl }}>
+        <Text style={{ color: '#fff', fontSize: 18, marginBottom: 8 }}>Erreur au démarrage</Text>
+        <Text selectable style={{ color: c.dim, fontSize: 13 }}>{String(this.state.error.message).slice(0, 600)}</Text>
+        <Text selectable style={{ color: c.faint, fontSize: 11, marginTop: 12 }}>{String(this.state.error.stack ?? '').slice(0, 900)}</Text>
+      </View>
+    );
+  }
+}
+
 export default function App() {
-  const [loaded] = useFonts({ PlusJakartaSans_400Regular, PlusJakartaSans_600SemiBold, PlusJakartaSans_800ExtraBold });
-  if (!loaded) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
-  return <SafeAreaProvider><AppProvider><Shell /></AppProvider></SafeAreaProvider>;
+  const [loaded, fontError] = useFonts({ PlusJakartaSans_400Regular, PlusJakartaSans_600SemiBold, PlusJakartaSans_800ExtraBold });
+  const [waited, setWaited] = React.useState(false);
+  React.useEffect(() => { const id = setTimeout(() => setWaited(true), 4000); return () => clearTimeout(id); }, []);
+  // Police introuvable ou trop lente : on démarre quand même (police système) plutôt que de rester sur un écran vide.
+  if (!loaded && !fontError && !waited) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
+  return <ErrorBoundary><SafeAreaProvider><AppProvider><Shell /></AppProvider></SafeAreaProvider></ErrorBoundary>;
 }

@@ -21,7 +21,7 @@ export interface ToastMsg { id: number; msg: string; kind: 'error' | 'success' |
 interface Ctx {
   toast: ToastMsg | null; notify(msg: string, kind?: ToastMsg['kind']): void;
   connectedAt: number | null; downHistory: number[]; trialUsed: boolean;
-  ready: boolean; onboarded: boolean; finishOnboarding(): void;
+  ready: boolean; boot: string; onboarded: boolean; finishOnboarding(): void;
   tab: TabKey; setTab(t: TabKey): void;
   status: VpnStatus; stats: TrafficStats; plan: Plan; deviceId: string; logs: LogEntry[]; online: boolean;
   servers: Server[]; network: Network; server: Server; setServer(s: Server): void; mode: Mode; setMode(m: Mode): void;
@@ -42,6 +42,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const engine = useRef(createEngine()).current;
   const [ready, setReady] = useState(false);
   const [onboarded, setOnboarded] = useState(true);
+  const [boot, setBoot] = useState('démarrage…');
   const [tab, setTab] = useState<TabKey>('home');
   const [status, setStatus] = useState<VpnStatus>('disconnected');
   const [stats, setStats] = useState(ZERO);
@@ -71,21 +72,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ----- démarrage -----
   useEffect(() => {
+    // Chaque étape est protégée : un stockage récalcitrant ne doit jamais laisser l'écran vide. L'étape en cours est affichée.
+    const step = async <T,>(name: string, fn: () => Promise<T>, fallback: T, ms = 5000): Promise<T> => {
+      setBoot(name);
+      try { return await Promise.race([fn(), new Promise<T>((_, rej) => setTimeout(() => rej(new Error('délai dépassé')), ms))]); }
+      catch (e) { setBoot(`${name} : ${(e as Error).message}`); log('error', `démarrage, ${name} : ${(e as Error).message}`); return fallback; }
+    };
     (async () => {
-      const id = await getDeviceId();
-      identity.current.deviceId = id; identity.current.secret = await getSecret();
+      const id = await step('identifiant appareil', getDeviceId, '');
+      identity.current.deviceId = id; identity.current.secret = await step('secret appareil', getSecret, null);
       setDeviceId(id);
-      const s = await cached<Settings>('settings'); if (s) setSettings({ ...DEFAULTS, ...s });
-      setOnboarded((await AsyncStorage.getItem('onboarded')) === '1');
+      const s = await step('réglages', () => cached<Settings>('settings'), null); if (s) setSettings({ ...DEFAULTS, ...s });
+      setOnboarded((await step('premier lancement', () => AsyncStorage.getItem('onboarded'), null)) === '1');
       const p = await cached<Plan>('plan'); if (p) setPlan(p);
       const nw = await cached<Network>('network'); if (nw) setNetwork(nw);
       const sv = await cached<Server[]>('servers'); if (sv?.length) { const o = orderServers(sv, !!nw?.cdnFirst); setServers(o); setServerState(o[0]); }
       const of = await cached<PlanOffer[]>('offers'); if (of) setOffers(of);
-      setWhatsapp(await AsyncStorage.getItem('whatsapp'));
-      setTrialUsed((await AsyncStorage.getItem('trialUsed')) === '1');
-      setReady(true);
-    })();
-  }, []);
+      setWhatsapp(await step('contact', () => AsyncStorage.getItem('whatsapp'), null));
+      setTrialUsed((await step('essai', () => AsyncStorage.getItem('trialUsed'), null)) === '1');
+    })().catch((e) => { setBoot(`erreur : ${(e as Error).message}`); log('error', `démarrage : ${(e as Error).message}`); }).finally(() => setReady(true));
+  }, [log]);
 
   useEffect(() => {
     const a = engine.onStatus((s) => {
@@ -186,7 +192,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const mode = modeOf(server);
   const value: Ctx = {
-    ready, onboarded, finishOnboarding: () => { setOnboarded(true); AsyncStorage.setItem('onboarded', '1'); },
+    ready, boot, onboarded, finishOnboarding: () => { setOnboarded(true); AsyncStorage.setItem('onboarded', '1'); },
     tab, setTab, status, stats, plan, deviceId, logs, online, servers, network, server, setServer: setServerState, mode,
     setMode: (m) => { const s = servers.find((x) => modeOf(x) === m); if (s) setServerState(s); else log('warn', t('err.noServer')); },
     offers, whatsapp, version, settings, refreshAll,
