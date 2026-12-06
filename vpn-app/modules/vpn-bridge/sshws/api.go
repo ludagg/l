@@ -60,19 +60,40 @@ func injectWSKey(part string) string {
 	return strings.TrimRight(part, "\r\n") + "\r\n" + extra + "\r\n"
 }
 
+// writeChunked écrit en petits segments TCP (2 octets) pour qu'un DPI ne puisse pas repérer
+// « cloudfront.net » d'un seul tenant dans l'en-tête Host de la vraie requête.
+func writeChunked(c net.Conn, b []byte) error {
+	for i := 0; i < len(b); i += 2 {
+		j := i + 2
+		if j > len(b) {
+			j = len(b)
+		}
+		if _, err := c.Write(b[i:j]); err != nil {
+			return err
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return nil
+}
+
 // writeSegments écrit le payload en segments TCP séparés à chaque marqueur [split].
-// Méthode des apps « injector » : on envoie d'abord une requête leurre dont le Host est le
-// bug host (whitelisté par l'opérateur -> le proxy transparent laisse passer et « splice » la
-// connexion), puis, dans un segment distinct, la vraie requête d'upgrade vers la distribution.
+// Méthode des apps « injector » : la requête LEURRE (segment 0) est écrite EN ENTIER pour que
+// l'opérateur voie son Host = bug host whitelisté et autorise le flux ; les segments suivants
+// (la vraie requête d'upgrade vers la distribution) sont FRAGMENTÉS pour que l'opérateur ne
+// puisse pas repérer « cloudfront.net » et refermer la connexion.
 func writeSegments(c net.Conn, parts []string) error {
 	if tc, ok := c.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 	}
 	for i, p := range parts {
-		if i > 0 {
-			time.Sleep(60 * time.Millisecond) // laisser le proxy traiter le leurre avant la vraie requête
+		if i == 0 {
+			if _, err := c.Write([]byte(p)); err != nil { // leurre en entier (Host visible)
+				return err
+			}
+			continue
 		}
-		if _, err := c.Write([]byte(p)); err != nil {
+		time.Sleep(60 * time.Millisecond) // laisser le proxy traiter le leurre avant la vraie requête
+		if err := writeChunked(c, []byte(p)); err != nil { // vraie requête fragmentée
 			return err
 		}
 	}
