@@ -13,7 +13,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -43,32 +45,118 @@ type bufConn struct {
 
 func (b *bufConn) Read(p []byte) (int, error) { return b.r.Read(p) }
 
-// writeFragmented envoie la requête d'upgrade en fragmentant le début en petits segments TCP
-// (TCP_NODELAY => un segment par Write), pour casser la détection du Host en clair par le DPI opérateur.
-func writeFragmented(c net.Conn, b []byte) error {
+// injectWSKey ajoute Sec-WebSocket-Key/Version à une requête d'upgrade qui ne les a pas
+// (CloudFront accepte avec ou sans, mais certaines configs l'exigent).
+func injectWSKey(part string) string {
+	if strings.Contains(strings.ToLower(part), "sec-websocket-key") {
+		return part
+	}
+	kb := make([]byte, 16)
+	_, _ = rand.Read(kb)
+	extra := "Sec-WebSocket-Key: " + base64.StdEncoding.EncodeToString(kb) + "\r\nSec-WebSocket-Version: 13\r\n"
+	if i := strings.LastIndex(part, "\r\n\r\n"); i >= 0 {
+		return part[:i+2] + extra + part[i+2:]
+	}
+	return strings.TrimRight(part, "\r\n") + "\r\n" + extra + "\r\n"
+}
+
+// writeSegments écrit le payload en segments TCP séparés à chaque marqueur [split].
+// Méthode des apps « injector » : on envoie d'abord une requête leurre dont le Host est le
+// bug host (whitelisté par l'opérateur -> le proxy transparent laisse passer et « splice » la
+// connexion), puis, dans un segment distinct, la vraie requête d'upgrade vers la distribution.
+func writeSegments(c net.Conn, parts []string) error {
 	if tc, ok := c.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 	}
-	head := 160 // couvre la ligne de requête + l'en-tête Host
-	if head > len(b) {
-		head = len(b)
-	}
-	for i := 0; i < head; i += 2 {
-		j := i + 2
-		if j > head {
-			j = head
+	for i, p := range parts {
+		if i > 0 {
+			time.Sleep(60 * time.Millisecond) // laisser le proxy traiter le leurre avant la vraie requête
 		}
-		if _, err := c.Write(b[i:j]); err != nil {
-			return err
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if head < len(b) {
-		if _, err := c.Write(b[head:]); err != nil {
+		if _, err := c.Write([]byte(p)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// discardChunked consomme un corps HTTP en « chunked » (réponse éventuelle au leurre).
+func discardChunked(br *bufio.Reader) error {
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		sz := strings.TrimSpace(line)
+		if i := strings.IndexByte(sz, ';'); i >= 0 {
+			sz = sz[:i]
+		}
+		n, err := strconv.ParseInt(sz, 16, 64)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			_, _ = br.ReadString('\n') // \r\n final
+			return nil
+		}
+		if _, err := io.CopyN(io.Discard, br, n+2); err != nil { // +2 : \r\n
+			return err
+		}
+	}
+}
+
+// readUntil101 lit les réponses jusqu'au « 101 Switching Protocols », en ignorant une éventuelle
+// réponse intermédiaire au leurre. Retourne (statusLine, location, ok). ok=true seulement sur 101.
+func readUntil101(br *bufio.Reader) (string, string, bool, error) {
+	lastStatus, lastLoc := "", ""
+	for attempt := 0; attempt < 4; attempt++ {
+		status, err := br.ReadString('\n')
+		if err != nil {
+			return status, "", false, err
+		}
+		var cl int64 = -1
+		chunked := false
+		loc := ""
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				return status, loc, false, err
+			}
+			if line == "\r\n" || line == "\n" {
+				break
+			}
+			low := strings.ToLower(line)
+			switch {
+			case strings.HasPrefix(low, "location:"):
+				loc = strings.TrimSpace(line[len("location:"):])
+			case strings.HasPrefix(low, "content-length:"):
+				cl, _ = strconv.ParseInt(strings.TrimSpace(line[len("content-length:"):]), 10, 64)
+			case strings.HasPrefix(low, "transfer-encoding:") && strings.Contains(low, "chunked"):
+				chunked = true
+			}
+		}
+		if strings.Contains(status, "101") {
+			return status, "", true, nil // en-têtes déjà consommés ci-dessus
+		}
+		// Réponse intermédiaire (CloudFront répond au leurre si l'opérateur le transmet au lieu de
+		// « splice », ou redirection) : on consomme le corps et on reboucle vers le vrai 101.
+		lastStatus, lastLoc = status, loc
+		switch {
+		case chunked:
+			if err := discardChunked(br); err != nil {
+				return status, loc, false, err
+			}
+		case cl > 0:
+			if _, err := io.CopyN(io.Discard, br, cl); err != nil {
+				return status, loc, false, err
+			}
+		case cl == 0:
+			// pas de corps : reboucler
+		default:
+			// corps non délimité (ni Content-Length ni chunked) : on ne peut pas resynchroniser -> échec.
+			return status, loc, false, nil
+		}
+	}
+	return lastStatus, lastLoc, false, nil
 }
 
 // Start établit la session et lance le SOCKS local.
@@ -121,62 +209,33 @@ func Start(connectAddr string, port int, payload, username, password, listen str
 		conn.Close()
 		return errors.New("payload WebSocket manquant")
 	}
-	// CloudFront n'effectue l'upgrade (101) que si la requête porte une clé WebSocket valide ; sinon il redirige (302).
-	// Les .npvt ne contiennent pas ces en-têtes : les apps les ajoutent à l'exécution. On fait pareil.
-	if !strings.Contains(strings.ToLower(req), "sec-websocket-key") {
-		kb := make([]byte, 16)
-		_, _ = rand.Read(kb)
-		extra := "Sec-WebSocket-Key: " + base64.StdEncoding.EncodeToString(kb) + "\r\nSec-WebSocket-Version: 13\r\n"
-		if i := strings.LastIndex(req, "\r\n\r\n"); i >= 0 {
-			req = req[:i+2] + extra + req[i+2:]
-		} else {
-			req = strings.TrimRight(req, "\r\n") + "\r\n" + extra + "\r\n"
+	// Découpe aux marqueurs [split] : requête leurre (Host = bug host whitelisté) puis, dans un
+	// segment TCP distinct, la vraie requête d'upgrade (Host = distribution). La clé WebSocket est
+	// injectée dans le segment qui porte « Upgrade: websocket ».
+	parts := strings.Split(req, "[split]")
+	for i := range parts {
+		if strings.Contains(strings.ToLower(parts[i]), "upgrade: websocket") {
+			parts[i] = injectWSKey(parts[i])
 		}
 	}
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
-	// Fragmentation TCP : on écrit le début de la requête (ligne GET + en-tête Host) en petits
-	// segments. Le DPI de l'opérateur ne peut plus repérer « cloudfront.net » d'un seul tenant
-	// dans le Host en clair (donc plus de redirection vers la page de recharge à 0 Mo), tandis
-	// que CloudFront réassemble le flux TCP sans problème. C'est la technique des apps « injector ».
-	if err := writeFragmented(conn, []byte(req)); err != nil {
+	if err := writeSegments(conn, parts); err != nil {
 		conn.Close()
 		return fmt.Errorf("envoi du payload : %v", err)
 	}
 	br := bufio.NewReader(conn)
-	statusLine, err := br.ReadString('\n')
+	statusLine, loc, ok, err := readUntil101(br)
 	if err != nil {
 		conn.Close()
-		// Nommer l'hôte joint : un timeout ici = la distribution (en-tête Host) ne répond pas (config inactive / mauvaise distribution).
-		return fmt.Errorf("pas de réponse du CDN %s:%d : %v — vérifier que la distribution (en-tête Host du payload) est active et autorise HTTP", connectAddr, port, err)
+		// Timeout ici = le proxy opérateur retient la connexion (leurre non reconnu) ou la distribution ne répond pas.
+		return fmt.Errorf("pas de réponse du CDN %s:%d : %v — vérifier le bug host (leurre) et que la distribution autorise HTTP", connectAddr, port, err)
 	}
-	if !strings.Contains(statusLine, "101") {
-		// Lire les en-têtes pour récupérer Location (diagnostic : redirection HTTP->HTTPS = distribution mal réglée).
-		loc := ""
-		for {
-			line, e := br.ReadString('\n')
-			if e != nil || line == "\r\n" || line == "\n" {
-				break
-			}
-			if strings.HasPrefix(strings.ToLower(line), "location:") {
-				loc = strings.TrimSpace(line[len("location:"):])
-			}
-		}
+	if !ok {
 		conn.Close()
 		if loc != "" {
-			return fmt.Errorf("upgrade refusé (%s) via %s:%d — redirection vers %s : la distribution CloudFront doit autoriser HTTP (port 80), pas rediriger vers HTTPS", strings.TrimSpace(statusLine), connectAddr, port, loc)
+			return fmt.Errorf("upgrade refusé (%s) via %s:%d — redirection vers %s : le proxy opérateur bloque (bug host du leurre non reconnu ?)", strings.TrimSpace(statusLine), connectAddr, port, loc)
 		}
 		return fmt.Errorf("upgrade refusé (%s) via %s:%d", strings.TrimSpace(statusLine), connectAddr, port)
-	}
-	// Consommer le reste des en-têtes jusqu'à la ligne vide.
-	for {
-		line, err := br.ReadString('\n')
-		if err != nil {
-			conn.Close()
-			return fmt.Errorf("en-têtes incomplets : %v", err)
-		}
-		if line == "\r\n" || line == "\n" {
-			break
-		}
 	}
 
 	// SSH par-dessus la connexion brute (les octets déjà bufférisés sont préservés par bufConn).

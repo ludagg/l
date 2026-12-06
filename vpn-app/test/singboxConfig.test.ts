@@ -93,12 +93,17 @@ test('Discret SSH-WS : sortie SOCKS locale + arguments + bug host opérateur', (
   const args = buildSshwsArgs(cfg);
   assert.equal(args.connectAddr, 'd1x.cloudfront.net'); assert.equal(args.port, 80);
   assert.ok(args.payload.includes('Host: d1x.cloudfront.net')); assert.ok(args.payload.includes('GET /ssh-ws'));
+  assert.ok(!args.payload.includes('[split]'));                   // sans opérateur (connexion directe) : pas de leurre
   assert.equal(args.username, 'compte1'); assert.equal(args.password, 'secret'); assert.equal(args.listen, '127.0.0.1:7001');
-  // opérateur : on se connecte au bug host, l'en-tête Host reste la distribution
+  // opérateur : on se connecte au bug host, requête leurre (Host = bug host) + [split] + vraie requête (Host = distribution)
   const net = { cdnFirst: false, frontHost: 'd1x.cloudfront.net', operators: [{ id: 'orange-cm', name: 'Orange CM', sni: 'm.batch.com' }] };
   const o = applyOperator(srv, net, 'orange-cm');
   assert.equal(o.host, 'm.batch.com'); assert.equal(o.params.front_host, 'd1x.cloudfront.net');
   const oargs = buildSshwsArgs({ server: o, credentials: cfg.credentials });
   assert.equal(oargs.connectAddr, 'm.batch.com');                 // TCP vers le bug host
-  assert.ok(oargs.payload.includes('Host: d1x.cloudfront.net'));  // Host = distribution
+  const [leurre, vraie] = oargs.payload.split('[split]');
+  assert.ok(oargs.payload.includes('[split]'));                   // leurre + coupure présents
+  assert.ok(leurre.includes('Host: m.batch.com'));                // leurre : Host = bug host (whitelisté)
+  assert.ok(vraie.includes('Host: d1x.cloudfront.net'));          // vraie requête : Host = distribution
+  assert.ok(vraie.includes('Upgrade: websocket'));
 });

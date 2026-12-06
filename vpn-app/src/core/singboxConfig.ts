@@ -52,10 +52,17 @@ export function buildDnsttArgs({ server }: ConnectConfig) {
 
 /** Paramètres du client SSH-sur-WebSocket (mode Discret via CDN) : lancés par le module natif. */
 export function buildSshwsArgs({ server, credentials }: ConnectConfig) {
-  const host = server.params.front_host || server.host;             // en-tête Host = distribution CDN
+  const front = server.params.front_host || server.host;            // en-tête Host de la VRAIE requête = distribution CDN
+  const bughost = server.host;                                      // hôte TCP joint (bug host si opérateur, sinon distribution)
   const path = server.params.path || '/ssh-ws';
-  // Payload brut (comme le .npvt). À défaut, on en fabrique un minimal avec le Host = distribution.
-  const payload = server.params.payload || `GET ${path} HTTP/1.1[crlf]Host: ${host}[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf]User-Agent: [ua][crlf][crlf]`;
+  // Vraie requête d'upgrade (comme le .npvt). À défaut, on en fabrique une minimale (Host = distribution).
+  let payload = server.params.payload || `GET ${path} HTTP/1.1[crlf]Host: ${front}[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf]User-Agent: [ua][crlf][crlf]`;
+  // Bug host (0 Mo) : on préfixe une requête LEURRE dont le Host est le bug host (whitelisté par
+  // l'opérateur -> son proxy transparent laisse passer), suivie de [split] puis de la vraie requête
+  // vers la distribution. C'est la technique de l'app de référence. Pas de double préfixe.
+  if (bughost && front && bughost !== front && !payload.includes('[split]')) {
+    payload = `GET / HTTP/1.1[crlf]Host: ${bughost}[crlf][crlf][split]` + payload;
+  }
   return {
     connectAddr: server.host,                                       // TCP vers le bug host (ou la distribution)
     port: server.port || 80,
