@@ -114,7 +114,8 @@ func Start(connectAddr string, port int, payload, username, password, listen str
 	statusLine, err := br.ReadString('\n')
 	if err != nil {
 		conn.Close()
-		return fmt.Errorf("pas de réponse du CDN : %v", err)
+		// Nommer l'hôte joint : un timeout ici = la distribution (en-tête Host) ne répond pas (config inactive / mauvaise distribution).
+		return fmt.Errorf("pas de réponse du CDN %s:%d : %v — vérifier que la distribution (en-tête Host du payload) est active et autorise HTTP", connectAddr, port, err)
 	}
 	if !strings.Contains(statusLine, "101") {
 		// Lire les en-têtes pour récupérer Location (diagnostic : redirection HTTP->HTTPS = distribution mal réglée).
