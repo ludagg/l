@@ -43,6 +43,34 @@ type bufConn struct {
 
 func (b *bufConn) Read(p []byte) (int, error) { return b.r.Read(p) }
 
+// writeFragmented envoie la requête d'upgrade en fragmentant le début en petits segments TCP
+// (TCP_NODELAY => un segment par Write), pour casser la détection du Host en clair par le DPI opérateur.
+func writeFragmented(c net.Conn, b []byte) error {
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
+	head := 160 // couvre la ligne de requête + l'en-tête Host
+	if head > len(b) {
+		head = len(b)
+	}
+	for i := 0; i < head; i += 2 {
+		j := i + 2
+		if j > head {
+			j = head
+		}
+		if _, err := c.Write(b[i:j]); err != nil {
+			return err
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if head < len(b) {
+		if _, err := c.Write(b[head:]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Start établit la session et lance le SOCKS local.
 //
 //	connectAddr : hôte TCP à joindre (bug host non facturé, ou la distribution si pas de bug host)
@@ -106,7 +134,11 @@ func Start(connectAddr string, port int, payload, username, password, listen str
 		}
 	}
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
-	if _, err := conn.Write([]byte(req)); err != nil {
+	// Fragmentation TCP : on écrit le début de la requête (ligne GET + en-tête Host) en petits
+	// segments. Le DPI de l'opérateur ne peut plus repérer « cloudfront.net » d'un seul tenant
+	// dans le Host en clair (donc plus de redirection vers la page de recharge à 0 Mo), tandis
+	// que CloudFront réassemble le flux TCP sans problème. C'est la technique des apps « injector ».
+	if err := writeFragmented(conn, []byte(req)); err != nil {
 		conn.Close()
 		return fmt.Errorf("envoi du payload : %v", err)
 	}
