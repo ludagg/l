@@ -9,6 +9,8 @@ package sshwslib
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -90,6 +92,18 @@ func Start(connectAddr string, port int, payload, username, password, listen str
 	if req == "" {
 		conn.Close()
 		return errors.New("payload WebSocket manquant")
+	}
+	// CloudFront n'effectue l'upgrade (101) que si la requête porte une clé WebSocket valide ; sinon il redirige (302).
+	// Les .npvt ne contiennent pas ces en-têtes : les apps les ajoutent à l'exécution. On fait pareil.
+	if !strings.Contains(strings.ToLower(req), "sec-websocket-key") {
+		kb := make([]byte, 16)
+		_, _ = rand.Read(kb)
+		extra := "Sec-WebSocket-Key: " + base64.StdEncoding.EncodeToString(kb) + "\r\nSec-WebSocket-Version: 13\r\n"
+		if i := strings.LastIndex(req, "\r\n\r\n"); i >= 0 {
+			req = req[:i+2] + extra + req[i+2:]
+		} else {
+			req = strings.TrimRight(req, "\r\n") + "\r\n" + extra + "\r\n"
+		}
 	}
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	if _, err := conn.Write([]byte(req)); err != nil {
