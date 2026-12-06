@@ -23,7 +23,8 @@ export class Api {
       return data as T;
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      throw new ApiError(0, 'Pas de connexion au serveur');
+      const err = e as Error;   // détail technique conservé pour le journal (délai, TLS, DNS…) : utile au diagnostic
+      throw new ApiError(0, `Pas de connexion au serveur (${err?.name ?? 'Error'}: ${String(err?.message ?? e).slice(0, 120)} ; ${path.split('?')[0]})`);
     } finally { clearTimeout(timer); }
   }
 
