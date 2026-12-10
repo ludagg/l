@@ -16,9 +16,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
 
 	sshwslib "krypton/sshwslib"
@@ -45,7 +47,7 @@ var reReqLine = regexp.MustCompile(`(?im)^\s*(?:GET|POST|CONNECT|PUT)\s+(\S+)\s+
 
 type parsed struct {
 	host, username, password, payload, frontHost, path string
-	port                                                int
+	port                                               int
 }
 
 // parseNpvt lit un fichier .npvt (en-tête "NPVO1" puis JSON) et en extrait les paramètres de
@@ -101,7 +103,21 @@ func withBughost(payload, frontHost string) string {
 	return fmt.Sprintf("GET / HTTP/1.1[crlf]Host: %s[crlf][crlf][split]", frontHost) + payload
 }
 
+// splitHostPort découpe « hôte:port » (utilisé pour pointer sing-box vers le SOCKS local).
+func splitHostPort(addr string) (string, int, error) {
+	h, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", 0, fmt.Errorf("adresse invalide %q : %v", addr, err)
+	}
+	n, err := strconv.Atoi(p)
+	if err != nil || n <= 0 || n > 65535 {
+		return "", 0, fmt.Errorf("port invalide dans %q", addr)
+	}
+	return h, n, nil
+}
+
 func main() {
+	vpn := flag.Bool("vpn", false, "VPN complet : fait passer TOUT le trafic du PC dans le tunnel (Windows, droits administrateur requis)")
 	bughost := flag.String("bughost", "", "Hôte TCP à joindre à la place de la distribution (bug host d'opérateur, 0 Mo) ; laisser vide pour une connexion directe")
 	listen := flag.String("listen", "127.0.0.1:1080", "Adresse d'écoute du proxy SOCKS5 local")
 	flag.Parse()
@@ -137,12 +153,27 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("Tunnel établi. Proxy SOCKS5 prêt sur", *listen)
-	fmt.Println("Configurez maintenant sing-box (ou un navigateur) pour router le trafic vers ce proxy.")
+
+	stopVPN := func() {}
+	if *vpn {
+		fmt.Println("Démarrage du VPN complet (interface réseau « Krypton »)…")
+		stop, err := startVPN(*listen)
+		if err != nil {
+			fmt.Println("Échec du VPN :", err)
+			sshwslib.Stop()
+			os.Exit(1)
+		}
+		stopVPN = stop
+		fmt.Println("VPN actif : tout le trafic de ce PC passe maintenant dans le tunnel.")
+	} else {
+		fmt.Println("Mode proxy seul : réglez votre navigateur sur ce SOCKS5 (ou relancez avec --vpn).")
+	}
 	fmt.Println("Ctrl+C pour arrêter.")
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	<-sig
+	stopVPN()
 	sshwslib.Stop()
 	fmt.Println("\nTunnel arrêté.")
 }
