@@ -117,6 +117,7 @@ func splitHostPort(addr string) (string, int, error) {
 }
 
 func main() {
+	probe := flag.Bool("probe", false, "Diagnostic : teste plusieurs façons d'envoyer la requête et écrit le résultat dans diagnostic.txt (aucune connexion SSH)")
 	vpn := flag.Bool("vpn", false, "VPN complet : fait passer TOUT le trafic du PC dans le tunnel (Windows, droits administrateur requis)")
 	bughost := flag.String("bughost", "", "Hôte TCP à joindre à la place de la distribution (bug host d'opérateur, 0 Mo) ; laisser vide pour une connexion directe")
 	listen := flag.String("listen", "127.0.0.1:1080", "Adresse d'écoute du proxy SOCKS5 local")
@@ -135,6 +136,15 @@ func main() {
 	if err != nil {
 		fmt.Println("Erreur :", err)
 		os.Exit(1)
+	}
+
+	if *probe {
+		target := cfg.host
+		if *bughost != "" {
+			target = *bughost
+		}
+		runProbe(target, cfg.port, cfg.frontHost, cfg.path)
+		return
 	}
 
 	connectAddr := cfg.host
